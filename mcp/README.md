@@ -1,58 +1,94 @@
 # tela-mcp
 
-MCP server for [Tela](https://tela.cagdas.io). Exposes spaces, pages, search and backlinks to MCP-capable clients (Claude Code, etc.) over stdio.
+MCP (Model Context Protocol) server for [Tela](https://tela.cagdas.io). Exposes spaces, pages, search, backlinks, page writes, comments, and bulk markdown import to MCP-capable clients (Claude Code, etc.) over stdio.
 
-This is the read-only phase (M16.B.1). Write tools (`create_page`, `update_page`, `delete_page`, `add_comment`, `import_markdown`) ship in M16.C.1.
+The server is a tiny TypeScript process: it bearer-auths against the Tela REST API using a personal access token and translates each MCP tool call into one HTTP request. No state is held client-side.
 
-## Install
-
-Once published:
+## Quick install
 
 ```sh
-npm install -g tela-mcp
+npx -y tela-mcp@latest
 ```
 
-Or invoke via `npx`:
-
-```sh
-npx -y tela-mcp
-```
+(npm installs and runs the published binary on demand — there is no separate install step for the MCP host.)
 
 ## Configure
 
-Add to your `.mcp.json`:
+Add to your `.mcp.json` (Claude Code, Claude Desktop, or any MCP host that speaks stdio):
 
 ```json
 {
   "mcpServers": {
     "tela": {
       "command": "npx",
-      "args": ["-y", "tela-mcp"],
+      "args": ["-y", "tela-mcp@latest"],
       "env": {
         "TELA_BASE_URL": "https://tela.cagdas.io",
-        "TELA_API_KEY": "${TELA_API_KEY}"
+        "TELA_API_KEY": "tela_pat_..."
       }
     }
   }
 }
 ```
 
-Get an API key from Tela → Settings → API Keys (admin-only). Keep the raw `tela_pat_*` value in your shell rc, not in version control.
+Required env vars:
 
-## Tools
+| Var             | Purpose                                                                            |
+|-----------------|------------------------------------------------------------------------------------|
+| `TELA_BASE_URL` | Origin of the Tela instance, e.g. `https://tela.cagdas.io` or `http://localhost:8780`. No trailing slash needed. |
+| `TELA_API_KEY`  | Personal access token. Format `tela_pat_<43 base64url chars>`. Create one in **Settings → API Keys** (instance-admin only in v0). |
 
-| Tool             | Description                                                                  | Required env scope |
-|------------------|------------------------------------------------------------------------------|--------------------|
-| `list_spaces`    | List every space the API key can access.                                     | read               |
-| `list_pages`     | Flat page listing inside a space. Optional `parent_id` for direct children.  | read               |
-| `get_page`       | Full markdown body + metadata for a page id.                                 | read               |
-| `search`         | FTS5 full-text search across title + body. Returns highlighted snippets.     | read               |
-| `search_bodies`  | Fuzzy body search within a single space. No snippet — re-fetch via get_page. | read               |
-| `list_backlinks` | Pages that link to a given page via `[[wikilink]]` / `tela://page/{id}`.     | read               |
+Both must be set at spawn time. If either is missing the server logs to stderr and exits non-zero before the MCP handshake.
 
-## Resources
+A `tela://page/{id}` resource template is also registered, matching the wikilink scheme Tela writes into markdown bodies — resource @-mentions in your host round-trip with the ids the agent reads out of page bodies.
 
-`tela://page/{id}` — matches the wikilink scheme Tela writes into markdown, so resource @-mentions round-trip with the IDs you read out of page bodies.
+## Tool catalog
+
+| Tool             | Description                                                                  | Required scope |
+|------------------|------------------------------------------------------------------------------|----------------|
+| `list_spaces`    | List every space the API key can access (id, name, slug).                    | read           |
+| `list_pages`     | Flat page listing in a space. Optional `parent_id` for direct children.      | read           |
+| `get_page`       | Full markdown body + metadata for a numeric page id.                         | read           |
+| `search`         | FTS5 full-text search over title + body. Returns snippet-highlighted hits.   | read           |
+| `search_bodies`  | Per-space fuzzy body search (no snippets). Re-fetch via `get_page`.          | read           |
+| `list_backlinks` | Pages that link to a given page via `[[wikilink]]` / `tela://page/{id}`.     | read           |
+| `create_page`    | Create a page. `{space_id, parent_id?, title, body}` → returns the new row.  | write          |
+| `update_page`    | Patch `title` and/or `body`. Auto-snapshots a revision when body changes.    | write          |
+| `delete_page`    | Delete a page. Backlinks from other pages are preserved with the last title. | write          |
+| `add_comment`    | Attach a root comment, anchored by a `{prefix, exact, suffix}` text triplet. | write          |
+| `import_markdown`| Walk a local directory, zip every `*.md` on the fly, bulk-import to a space. Pass `dry_run=true` to preview. 8 MiB total cap — split larger batches. | write          |
+
+### Scopes and space restriction
+
+API keys are issued with one of three scopes:
+
+- **read** — GET endpoints only. All read tools work; write tools 403 with `code=api_key_scope`.
+- **write** — read + writes to pages / comments / imports.
+- **admin** — write + user / space / API-key management. Required for the Settings → API Keys management UI itself.
+
+A key may additionally be pinned to a single `space_id`. Cross-space requests return 403 `code=api_key_space_scope`. The MCP tool surface mirrors this verbatim — failures arrive as `{error, code, status}` text in the tool's `isError` content so the agent can react to specific codes.
+
+## Compatibility
+
+| `tela-mcp` version | Tela backend           | Notes                                                |
+|--------------------|------------------------|------------------------------------------------------|
+| 0.1.x              | M16-AgentAPI and later | Requires `/api/version`, `/api/api_keys`, bearer middleware, and `/api/search/bodies` (all shipped together as M16). |
+
+On startup the server fires a one-shot `GET /api/version` probe (advisory — never blocks tool calls) and prints a stderr warning when the backend reports a strictly-greater semver than the version this `tela-mcp` was built against. Non-semver values like `dev` or short git SHAs short-circuit with a "skipping compat check" line instead of erroring.
+
+## Troubleshooting
+
+- **`missing required env: TELA_BASE_URL, TELA_API_KEY` and the process exits.** Set both env vars in your `.mcp.json` `env` block. Restart the MCP host so it re-spawns the child process.
+- **`api_key_scope` on a write tool.** Your key is `read`-only. Issue a `write` (or `admin`) key from Settings → API Keys and update `TELA_API_KEY`.
+- **`api_key_space_scope`.** The key is pinned to a single space; the tool was called against a different `space_id`. Either issue an unrestricted key or use the matching space.
+- **Version mismatch advisory on stderr.** The backend is newer than this MCP build. Run `npm install -g tela-mcp@latest`, or pin a newer version in `.mcp.json`. Tool calls still proceed.
+- **`local_path does not exist` from `import_markdown`.** The path is resolved on the *MCP server* host (i.e. wherever `npx tela-mcp` runs). For Claude Code on your laptop, that is your laptop. Use an absolute path if you are unsure.
+- **`import bundle is X MiB which exceeds the 8 MiB cap`.** Split the directory and call `import_markdown` multiple times. Each call appends underneath the same `parent_id`.
+- **5xx from the backend.** The client retries 5xx once with a short backoff. Persistent 5xx surfaces as `{code: 'http_error', status: 5xx}` in the tool result.
+
+## See also
+
+- Tela project Showcase, including the MCP section: <https://telawiki.com/spaces/1/pages/2>
 
 ## Develop
 
@@ -60,11 +96,16 @@ Get an API key from Tela → Settings → API Keys (admin-only). Keep the raw `t
 cd mcp
 npm install
 npm run build
-npm test
+npm test              # unit tests with mocked fetch
+npm run test:smoke    # spawns the stdio binary, exchanges initialize + tools/list
 ```
 
-Smoke-boot the stdio server (locally — needs a running Tela backend):
+Smoke-boot the stdio server locally (needs a running Tela backend on `TELA_BASE_URL`):
 
 ```sh
 TELA_BASE_URL=http://localhost:8780 TELA_API_KEY=tela_pat_xxx node dist/server.js
 ```
+
+## License
+
+MIT.
