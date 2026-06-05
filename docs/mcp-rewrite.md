@@ -505,11 +505,40 @@ Status of the full-functionality surface. ✅ done · ⬜ todo · 🟡 partial �
 - ⬜ **Publish** `tela-mcp@0.7.0` to npm (`make release-mcp BUMP=minor`) — endpoint is live so the proxy works; the old v0.6.0 (REST tools) still works for existing users until they upgrade. *Pending explicit go — public/permanent action.*
 - ✅ Decision taken: keep the package (proxy) for stdio-only hosts; modern hosts use `--transport http`
 
-### Phase 5 — OAuth (Connect button, hosted instance)
-- ⬜ RFC 9728 Protected Resource Metadata at `/.well-known/oauth-protected-resource`
-- ⬜ `WWW-Authenticate` on 401 — wire `RequireBearerTokenOptions.ResourceMetadataURL` (seam already in `MCPHandler`)
-- ⬜ Delegate AS (WorkOS/Stytch) on the hosted instance; make MCP host/AS configurable in settings for self-hosters; PAT-bearer stays the universal baseline
-- ⬜ DECIDE AS provider (WorkOS vs Stytch vs self-run Hydra) — open
+### Phase 5 — OAuth (Connect button) — **AS = WorkOS AuthKit (decided)**
+
+Architecture: tela = OAuth **Resource Server**; WorkOS AuthKit = **Authorization
+Server** in **Standalone Connect ("OAuth Bridge")** mode — WorkOS owns the OAuth
+protocol surface but bounces the user to **tela's own login**, tela authenticates
+against its Postgres, then calls WorkOS `…/authkit/oauth2/complete` with
+`user.id = tela users.id`. Result: the issued JWT's **`sub` IS the tela user id**
+— no user migration, no email mapping. PAT-bearer stays the universal baseline;
+self-hosters can stay PAT-only.
+
+**5a — RS-side, env-gated, build + unit-test NOW (no WorkOS account needed):**
+- ⬜ PRM (RFC 9728) via `auth.ProtectedResourceMetadataHandler(oauthex.ProtectedResourceMetadata{Resource, AuthorizationServers:[issuer], ScopesSupported})`; serve at BOTH `/.well-known/oauth-protected-resource` AND the path-scoped `/.well-known/oauth-protected-resource/api/mcp` (Claude probes both). Public + static.
+- ⬜ Add well-known prefix to `auth.IsPublicPath`; route it through Caddy (`deploy/proxy/Caddyfile` — new top-level path) preserving the SDK's `Access-Control-Allow-Origin: *`.
+- ⬜ Fill `RequireBearerTokenOptions{ResourceMetadataURL: ".../.well-known/oauth-protected-resource/api/mcp", Scopes}` so 401 emits `WWW-Authenticate: Bearer resource_metadata="…"`.
+- ⬜ Dual-mode `mcpVerifier`: `tela_pat_*` → existing path; else WorkOS **JWT** verified via JWKS (`MicahParks/keyfunc/v3` + `golang-jwt/jwt/v5`) enforcing `iss`, **`aud == TELA_MCP_RESOURCE`** (RFC 8707 replay defense), `RS256`, 60s leeway. `sub` → `ParseInt` → tela user; synthesize `*auth.APIKey{Scope:write}` so the whole tool layer (`mcpIdentity`/`mcpRequireWrite`) works unchanged. Decide connector scope policy (not admin).
+- ⬜ Whole OAuth layer **gated on `TELA_WORKOS_ISSUER` set** (inert like the RAG embedder when unconfigured). Unit-test JWT branch with a local RSA keypair + in-test JWKS.
+- ⬜ Env: `TELA_WORKOS_ISSUER`, `TELA_MCP_RESOURCE`, `WORKOS_API_KEY`, `WORKOS_CLIENT_ID` (+ `.env.example`).
+
+**5b — login bridge + dashboard (needs the WorkOS account; touches login):**
+- ⬜ **WorkOS dashboard setup (the maintainer's action — see checklist below).**
+- ⬜ Standalone login bridge: tela's login accepts `external_auth_id`, authenticates the user (reuse existing login), then `POST https://api.workos.com/authkit/oauth2/complete` with `{external_auth_id, user:{id,email,…}}`. Touches FE login + a backend handler.
+- ⬜ End-to-end: decode a real WorkOS token (confirm claim keys / signing alg — flagged unknowns), then click "Connect" in Claude.ai/ChatGPT.
+
+**WorkOS dashboard checklist (the maintainer):**
+1. Create WorkOS account + an AuthKit project (free ≤ 1M MAU; MCP OAuth connections are free).
+2. Note the **AuthKit domain** (`https://<…>.authkit.app`) → `TELA_WORKOS_ISSUER`.
+3. Connect → enable **MCP authorization**; turn on **DCR** + **CIMD**.
+4. Set **Standalone** mode, redirect to tela's login URL.
+5. Add **Resource Indicator** `https://tela.cagdas.io/api/mcp` (⚠️ without this, `aud` binding silently breaks).
+6. Register redirect URIs: `https://claude.ai/api/mcp/auth_callback`, `https://claude.com/api/mcp/auth_callback`, `https://chatgpt.com/connector_platform_oauth_redirect` (+ loopback for Claude Code).
+7. Grab the **API key** (`WORKOS_API_KEY`) + **client id** (`WORKOS_CLIENT_ID`) → hand to tela env.
+8. (Firewall) allow Anthropic egress `160.79.104.0/21` if applicable.
+
+Open unknowns to verify against a real instance: exact claim keys (`email`/scope/org), JWKS signing alg (RS256 vs ES256), that Standalone puts the tela id in the **access token** `sub` (not just id_token), whether redirect URIs self-register via CIMD/DCR.
 
 ### Phase 6 — MCP Apps widgets
 - ⬜ VERIFY Apps-SDK `_meta` key names against live OpenAI docs before coding
