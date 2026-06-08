@@ -319,6 +319,93 @@ func mustQueryRow(t *testing.T, d *sql.DB, query string, dest any, args ...any) 
 	}
 }
 
+// TestSSO_CapturesDisplayName — a new SSO account keeps the IdP's properly-cased
+// name as display_name, while the username is its slug. This is what lets the UI
+// greet "Jane Mary Doe" instead of the "jane-mary-doe" handle.
+func TestSSO_CapturesDisplayName(t *testing.T) {
+	d := newAPITestDB(t)
+	ctx := context.Background()
+
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+
+	id := ssoIdentity{
+		provider:    "google",
+		subject:     "ext-jane",
+		email:       "jane@example.test",
+		displayName: "Jane Mary Doe",
+		linkTrusted: true,
+	}
+	userID, username, err := resolveSSOUser(ctx, tx, id)
+	if err != nil {
+		t.Fatalf("resolveSSOUser: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if username != "jane-mary-doe" {
+		t.Fatalf("username = %q, want slug jane-mary-doe", username)
+	}
+	if got := displayNameOf(t, d, userID); got != "Jane Mary Doe" {
+		t.Fatalf("display_name = %q, want %q", got, "Jane Mary Doe")
+	}
+}
+
+// TestSSO_BackfillsBlankDisplayName — a returning login on an account whose
+// display_name is blank (provisioned before the column / before the IdP gave a
+// name) self-heals from the claim; a name the user later set is never clobbered.
+func TestSSO_BackfillsBlankDisplayName(t *testing.T) {
+	d := newAPITestDB(t)
+
+	// Seed an account + identity with a blank display_name (the pre-migration shape).
+	var userID int64
+	hash, _ := auth.HashPassword("x")
+	mustQueryRow(t, d, `INSERT INTO users (username, display_name, email, password_hash, is_active)
+		VALUES ('jane-mary-doe','','jane@example.test',$1,1) RETURNING id`, &userID, hash)
+	mustExec(t, d, `INSERT INTO sso_identities (user_id, provider, subject, email)
+		VALUES ($1, 'google', 'ext-jane', 'jane@example.test')`, userID)
+
+	id := ssoIdentity{provider: "google", subject: "ext-jane", email: "jane@example.test", displayName: "Jane Mary Doe"}
+	resolveInTx(t, d, id)
+	if got := displayNameOf(t, d, userID); got != "Jane Mary Doe" {
+		t.Fatalf("after backfill: display_name = %q, want %q", got, "Jane Mary Doe")
+	}
+
+	// A subsequent login with a different claim must NOT overwrite the now-set name.
+	id.displayName = "Someone Else"
+	resolveInTx(t, d, id)
+	if got := displayNameOf(t, d, userID); got != "Jane Mary Doe" {
+		t.Fatalf("backfill clobbered a set name: display_name = %q", got)
+	}
+}
+
+func resolveInTx(t *testing.T, d *sql.DB, id ssoIdentity) {
+	t.Helper()
+	tx, err := d.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, _, err := resolveSSOUser(context.Background(), tx, id); err != nil {
+		t.Fatalf("resolveSSOUser: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func displayNameOf(t *testing.T, d *sql.DB, userID int64) string {
+	t.Helper()
+	var name string
+	if err := d.QueryRowContext(context.Background(), `SELECT display_name FROM users WHERE id = $1`, userID).Scan(&name); err != nil {
+		t.Fatalf("scan display_name: %v", err)
+	}
+	return name
+}
+
 func userIDByEmail(t *testing.T, d *sql.DB, email string) int64 {
 	t.Helper()
 	var id int64
