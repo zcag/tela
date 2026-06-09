@@ -1,5 +1,6 @@
 .playwright-mcp/
 deploy/.env
+deploy/deploy.env
 .qa/
 
 # Local database backups (make backup)
