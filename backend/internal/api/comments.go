@@ -493,14 +493,18 @@ func (s *Server) createCommentCore(ctx context.Context, u *auth.User, k *auth.AP
 		parentArg = *req.ParentID
 	}
 
+	var via any
+	if k != nil {
+		via = "agent"
+	}
 	var id int64
 	err = tx.QueryRowContext(ctx, `
 		INSERT INTO comments
 		  (page_id, parent_id, author_id, body,
 		   anchor_prefix, anchor_exact, anchor_suffix,
-		   resolved, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, 0, tela_now(), tela_now()) RETURNING id`,
-		pageID, parentArg, u.ID, body, anchorPrefix, anchorExact, anchorSuffix).Scan(&id)
+		   resolved, created_at, updated_at, via)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 0, tela_now(), tela_now(), $8) RETURNING id`,
+		pageID, parentArg, u.ID, body, anchorPrefix, anchorExact, anchorSuffix, via).Scan(&id)
 	if err != nil {
 		return models.Comment{}, &apiErr{http.StatusInternalServerError, "internal", "create comment failed"}
 	}
@@ -514,10 +518,14 @@ func (s *Server) createCommentCore(ctx context.Context, u *auth.User, k *auth.AP
 	// Commenting is a strong "I care about this page" signal — auto-follow it so
 	// the commenter hears about later changes (Confluence-style autowatch).
 	s.autoFollow(ctx, u.ID, pageID)
-	// Notify the root comment's author that someone replied (best-effort).
+	// Notify the root comment's author that someone replied, and anyone
+	// @-mentioned (best-effort). The replied-to author already hears about it.
+	notified := int64(0)
 	if isReply {
 		s.notifyCommentReply(ctx, u, pageID, parentAuthorID, body)
+		notified = parentAuthorID
 	}
+	s.notifyCommentMentions(ctx, u, c, page.SpaceID, page.Title, notified)
 	return c, nil
 }
 
@@ -753,7 +761,7 @@ func (s *Server) DeleteComment(w http.ResponseWriter, r *http.Request) {
 // is the joins those columns need, so the two can't drift apart either.
 const commentSelectColumns = `
 	SELECT c.id, c.page_id, c.parent_id, c.author_id, author.username,
-	       c.body, c.anchor_prefix, c.anchor_exact, c.anchor_suffix,
+	       author.display_name, COALESCE(c.via, ''), c.body, c.anchor_prefix, c.anchor_exact, c.anchor_suffix,
 	       c.resolved, c.resolved_at, c.resolved_by, resolver.username,
 	       c.created_at, c.updated_at`
 
@@ -796,7 +804,7 @@ func scanCommentInto(r rowScanner) (models.Comment, error) {
 	)
 	if err := r.Scan(
 		&c.ID, &c.PageID, &parentID, &c.AuthorID, &c.AuthorName,
-		&c.Body, &anchorPrefix, &anchorExact, &anchorSuffix,
+		&c.AuthorLabel, &c.Via, &c.Body, &anchorPrefix, &anchorExact, &anchorSuffix,
 		&resolvedInt, &resolvedAt, &resolvedBy, &resolverName,
 		&c.CreatedAt, &c.UpdatedAt,
 	); err != nil {

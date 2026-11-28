@@ -92,6 +92,8 @@ type Comment struct {
 	ParentID     *int64  `json:"parent_id"`
 	AuthorID     int64   `json:"author_id"`
 	AuthorName   string  `json:"author_username"`
+	AuthorLabel  string  `json:"author_display_name,omitempty"`
+	Via          string  `json:"via,omitempty"`
 	Body         string  `json:"body"`
 	AnchorPrefix *string `json:"anchor_prefix,omitempty"`
 	AnchorExact  *string `json:"anchor_exact,omitempty"`

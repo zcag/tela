@@ -288,7 +288,7 @@ func (s *Server) registerMCPTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "add_comment",
 		Title:       "Add comment",
-		Description: "Comment on a page (editor+). Omit parent_id for a ROOT comment: it needs an `anchor`, a {prefix, exact, suffix} text triplet that pins it to a passage so it survives edits to the page. Pass parent_id to REPLY inside an existing thread (no anchor; replying to a reply is rejected) — that is how you answer a person's comment, rather than posting a second root beside theirs. ANCHOR TEXT IS THE PAGE'S PLAIN TEXT, NOT ITS MARKDOWN: inline markers are stripped (`**ship it**` is anchored as `ship it`), blocks are joined by single newlines, and prefix/suffix hold at most 32 characters of surrounding context. Quote the passage as a reader sees it, not as get_page returns it. Pass idempotency_key to make retries safe (a repeat returns the original comment instead of posting a duplicate). Use for feedback ON page content; to report problems with tela itself use submit_feedback.",
+		Description: "Comment on a page (editor+). Omit parent_id for a ROOT comment: it needs an `anchor` pinning it to a passage. `exact` (the quoted passage) is enough when that text occurs once on the page; add `prefix`/`suffix` context only to disambiguate a passage that repeats. Pass parent_id to REPLY inside an existing thread (no anchor; replying to a reply is rejected) — that is how you answer a person's comment, rather than posting a second root beside theirs. ANCHOR TEXT IS THE PAGE'S PLAIN TEXT, NOT ITS MARKDOWN: inline markers are stripped (`**ship it**` is anchored as `ship it`), blocks are joined by single newlines, and prefix/suffix hold at most 32 characters of surrounding context. Quote the passage as a reader sees it, not as get_page returns it. Pass idempotency_key to make retries safe (a repeat returns the original comment instead of posting a duplicate). Write `@username` to mention a space member: they are notified, the same way a person's mention notifies them. Your comments show in the page's margin marked as from an agent, beside the people's threads. Use for feedback ON page content; to report problems with tela itself use submit_feedback.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: &no, DestructiveHint: &no, OpenWorldHint: &no},
 	}, s.mcpAddComment)
 
@@ -1408,9 +1408,9 @@ func (s *Server) mcpRevokeShare(ctx context.Context, req *mcp.CallToolRequest, i
 // ---- add_comment ---------------------------------------------------------
 
 type addCommentAnchor struct {
-	Prefix string `json:"prefix" jsonschema:"text immediately before the anchored span"`
-	Exact  string `json:"exact" jsonschema:"the exact anchored span"`
-	Suffix string `json:"suffix" jsonschema:"text immediately after the anchored span"`
+	Prefix string `json:"prefix,omitempty" jsonschema:"optional: up to 32 characters immediately before the span, to disambiguate a passage that occurs more than once"`
+	Exact  string `json:"exact" jsonschema:"the exact anchored span, as the reader sees it"`
+	Suffix string `json:"suffix,omitempty" jsonschema:"optional: up to 32 characters immediately after the span"`
 }
 
 type addCommentIn struct {

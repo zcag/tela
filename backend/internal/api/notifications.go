@@ -13,6 +13,7 @@ import (
 
 	"github.com/zcag/tela/backend/internal/auth"
 	"github.com/zcag/tela/backend/internal/mailer"
+	"github.com/zcag/tela/backend/internal/models"
 )
 
 // Notifications: "something happened that a specific user should know about."
@@ -218,6 +219,70 @@ func (s *Server) notifyPageMentions(ctx context.Context, actor *auth.User, pageI
 			SpaceID:     &spaceID,
 			Data:        map[string]any{"page_title": title, "actor_username": actor.Username, "snippet": snippet},
 			DedupKey:    "mention:page:" + strconv.FormatInt(pageID, 10) + ":" + strconv.FormatInt(uid, 10),
+		})
+	}
+	s.emitNotifications(ctx, out...)
+}
+
+// commentMentionRE matches `@username` in a comment body: plain text, so a
+// person typing in the composer and an agent writing through MCP use the same
+// form. Usernames are resolved against the space's members, so an `@` in an
+// email address or a stray handle that matches nobody notifies no one.
+var commentMentionRE = regexp.MustCompile(`(?:^|[^\w@.])@([A-Za-z0-9][A-Za-z0-9_.-]*[A-Za-z0-9_]|[A-Za-z0-9])`)
+
+func parseCommentMentions(body string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, m := range commentMentionRE.FindAllStringSubmatch(body, -1) {
+		name := strings.ToLower(m[1])
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// notifyCommentMentions sends a `mention` notification to each space member
+// named with @username in a comment, except its author and skipUserID (the
+// author of the thread being replied to, who gets a comment_reply instead).
+// One per (comment, user), so an edit can't re-notify.
+func (s *Server) notifyCommentMentions(ctx context.Context, actor *auth.User, c models.Comment, spaceID int64, title string, skipUserID int64) {
+	names := parseCommentMentions(c.Body)
+	if len(names) == 0 {
+		return
+	}
+	ph := make([]string, len(names))
+	args := []any{spaceID, actor.ID, skipUserID}
+	for i, n := range names {
+		args = append(args, n)
+		ph[i] = "$" + strconv.Itoa(i+4)
+	}
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT DISTINCT u.id FROM users u
+		  JOIN space_access sa ON sa.user_id = u.id AND sa.space_id = $1
+		 WHERE u.id <> $2 AND u.id <> $3 AND lower(u.username) IN (`+strings.Join(ph, ",")+`)`, args...)
+	if err != nil {
+		slog.Error("notify comment mentions: resolve recipients", "comment_id", c.ID, "err", err)
+		return
+	}
+	defer rows.Close()
+	actorID := actor.ID
+	var out []notificationInput
+	for rows.Next() {
+		var uid int64
+		if err := rows.Scan(&uid); err != nil {
+			return
+		}
+		out = append(out, notificationInput{
+			UserID:      uid,
+			Type:        notifMention,
+			ActorID:     &actorID,
+			SubjectKind: "page",
+			SubjectID:   c.PageID,
+			SpaceID:     &spaceID,
+			Data:        map[string]any{"page_title": title, "actor_username": actor.Username, "snippet": cleanSnippet(c.Body), "comment_id": c.ID},
+			DedupKey:    "mention:comment:" + strconv.FormatInt(c.ID, 10) + ":" + strconv.FormatInt(uid, 10),
 		})
 	}
 	s.emitNotifications(ctx, out...)
