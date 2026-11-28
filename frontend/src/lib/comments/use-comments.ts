@@ -7,6 +7,9 @@ export interface Comment {
   parent_id: number | null
   author_id: number
   author_username: string
+  author_display_name?: string
+  // 'agent' when written over an API key (MCP); absent for a person in the app.
+  via?: string
   body: string
   anchor_prefix?: string
   anchor_exact?: string

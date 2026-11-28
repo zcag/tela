@@ -50,7 +50,16 @@ import type { TelaProvider } from '../../lib/collab/tela-provider'
 import { captureAnchor, type CommentAnchor } from '../../lib/comments/anchor'
 import { scrollAndFlashPanelThread } from '../../lib/comments/coordination'
 import { useReaderCommentAnchor } from '../../lib/comments/useReaderCommentAnchor'
-import { useComments } from '../../lib/comments/use-comments'
+import {
+  useComments,
+  useCreateComment,
+  useDeleteComment,
+  useUpdateComment,
+} from '../../lib/comments/use-comments'
+import { CommentMargin } from './comments/CommentMargin'
+import { SelectionBubble } from './comments/SelectionBubble'
+import type { SelectionSnapshot } from '../../lib/comments/selection'
+import { useMarginFits } from './comments/useMarginFits'
 import { useMe } from '../../lib/queries/auth'
 import { useRevision } from '../../lib/queries/page-revisions'
 import { AttachmentStrip } from './AttachmentStrip'
@@ -499,12 +508,97 @@ function PageViewer({
   )
   const commentThreads = commentsQuery.data ?? null
 
+  // Comments live in a margin beside the text when the window has room for
+  // one (and a mouse); otherwise in the side sheet.
+  const marginFits = useMarginFits(contentRef)
+  const [marginHidden, setMarginHidden] = useState(false)
+  const marginOn = commentsEnabled && marginFits && !marginHidden && me.data != null
+  const [activeThread, setActiveThread] = useState<number | null>(null)
+  const [draft, setDraft] = useState<SelectionSnapshot | null>(null)
+  const [composeSignal, setComposeSignal] = useState(0)
+  const meForComments = me.data ?? { id: 0, username: '' }
+  const createComment = useCreateComment(page.id, meForComments)
+  const updateComment = useUpdateComment(page.id)
+  const deleteComment = useDeleteComment(page.id)
+  const threadActions = useMemo(
+    () => ({
+      onReply: async (rootId: number, body: string) => {
+        await createComment.mutateAsync({ body, parent_id: rootId })
+      },
+      onEdit: async (id: number, body: string) => {
+        await updateComment.mutateAsync({ id, body })
+      },
+      onDelete: async (id: number) => {
+        await deleteComment.mutateAsync({ id })
+      },
+      onToggleResolved: async (id: number, resolved: boolean) => {
+        await updateComment.mutateAsync({ id, resolved })
+      },
+    }),
+    [createComment, updateComment, deleteComment],
+  )
+  const startComment = useCallback(
+    (snap: SelectionSnapshot) => {
+      if (marginFits) {
+        setMarginHidden(false)
+        setActiveThread(null)
+        setDraft(snap)
+        return
+      }
+      setGraphOpen(false)
+      setCommentsOpen(true)
+      setComposeSignal((n) => n + 1)
+    },
+    [marginFits],
+  )
+  const submitDraft = useCallback(
+    async (body: string) => {
+      if (!draft) return
+      const created = await createComment.mutateAsync({
+        body,
+        anchor_prefix: draft.anchor.prefix,
+        anchor_exact: draft.anchor.exact,
+        anchor_suffix: draft.anchor.suffix,
+      })
+      setDraft(null)
+      document.getSelection()?.removeAllRanges()
+      if (created?.id) setActiveThread(created.id)
+    },
+    [draft, createComment],
+  )
+  const openThread = useCallback(
+    (id: number) => {
+      setActiveThread(id)
+      setDraft(null)
+      if (marginFits) {
+        setMarginHidden(false)
+        return
+      }
+      setGraphOpen(false)
+      setCommentsOpen(true)
+    },
+    [marginFits],
+  )
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      setActiveThread(null)
+      setDraft(null)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+
   // The two side panels are mutually exclusive. Named so the header bar and the
   // compact "•••" menu can share one handler instead of duplicating the pairing.
   const openComments = useCallback(() => {
+    if (marginFits) {
+      setMarginHidden((h) => !h)
+      return
+    }
     setGraphOpen(false)
     setCommentsOpen(true)
-  }, [])
+  }, [marginFits])
   const openGraph = useCallback(() => {
     handleCommentsOpenChange(false)
     setGraphOpen(true)
@@ -777,7 +871,8 @@ function PageViewer({
            touch so a pinch-zoomed page pans; see the app shell in router.tsx. */
         className="flex-1 overflow-y-auto overflow-x-clip min-h-0 pointer-coarse:overflow-visible"
       >
-        <div className={PAGE_CONTENT_CLASS}>
+        <div className={cn(marginOn && 'flex items-start justify-center gap-[var(--space-6)] pr-[var(--space-6)]')}>
+        <div className={cn(PAGE_CONTENT_CLASS, marginOn && 'max-w-[52rem] mx-0 min-w-0 flex-1')}>
         <WikilinkHoverPreview containerRef={contentRef} />
         <SummaryTitle
           summary={summary}
@@ -818,10 +913,7 @@ function PageViewer({
             resolveWikilink={resolveWikilink}
             pageHref={pageHref}
             commentThreads={commentsEnabled ? commentThreads : null}
-            onCommentClick={() => {
-              setGraphOpen(false)
-              setCommentsOpen(true)
-            }}
+            onCommentClick={openThread}
             // Hand the rendered root to the selection bridge so a passage the
             // reader highlights can be anchored into a new comment, and honour
             // a deep-link hash now that the headings exist.
@@ -842,6 +934,29 @@ function PageViewer({
 
         <LocalGraphCard pageId={page.id} />
         </div>
+        {marginOn && me.data ? (
+          <div className="w-[18rem] shrink-0 pt-[var(--space-7)]">
+            <CommentMargin
+              contentEl={readerContentEl}
+              threads={commentThreads ?? []}
+              showResolved={showResolvedComments}
+              onShowResolvedChange={setShowResolvedComments}
+              activeId={activeThread}
+              onActivate={(id) => {
+                setDraft(null)
+                setActiveThread(id)
+              }}
+              draft={draft}
+              onDraftSubmit={submitDraft}
+              onDraftCancel={() => setDraft(null)}
+              meId={me.data.id}
+              isSpaceOwner={isSpaceOwner}
+              spaceId={spaceId}
+              {...threadActions}
+            />
+          </div>
+        ) : null}
+        </div>
       </div>
       )}
 
@@ -861,9 +976,18 @@ function PageViewer({
         />
       ) : null}
 
-      {commentsEnabled && me.data ? (
+      {commentsEnabled ? (
+        <SelectionBubble root={readerContentEl} onComment={startComment} />
+      ) : null}
+
+      {commentsEnabled && me.data && !marginOn ? (
         <CommentsPanel
           pageId={page.id}
+          spaceId={spaceId}
+          surface="reader"
+          activeId={activeThread}
+          onActiveChange={setActiveThread}
+          composeFocusSignal={composeSignal}
           open={commentsOpen}
           onOpenChange={handleCommentsOpenChange}
           // Selecting a passage in the reader snapshots its anchor; the composer
@@ -2098,6 +2222,7 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
       {roleResolved && !isViewer && !isDraftMode && me.data ? (
         <CommentsPanel
           pageId={page.id}
+          spaceId={page.space_id}
           open={commentsOpen}
           onOpenChange={setCommentsOpen}
           hasSelection={!selectionEmpty}

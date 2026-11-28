@@ -21,6 +21,15 @@
     text-decoration-color: color-mix(in srgb, var(--diff-del-fg) 50%, transparent);
     opacity: 0.75;
   }
+  /* The passage of the hovered / selected / being-written comment thread,
+     painted over the ordinary comment highlight. */
+  ::highlight(tela-comment-active) {
+    background-color: color-mix(in srgb, var(--comment-anchor-color) 45%, transparent);
+  }
+  .tela-comment-mention {
+    color: var(--accent);
+    font-weight: 500;
+  }
   /* A diff block holds one markdown fragment: drop the page's top/bottom
      rhythm so blocks stack like the page they came from. */
   [aria-label='Rendered diff'] .ProseMirror > :first-child {
