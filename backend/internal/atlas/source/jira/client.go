@@ -127,18 +127,6 @@ func (c *jiraClient) searchAll(ctx context.Context, jql string) ([]issue, error)
 	return out, nil
 }
 
-// countSince runs one small search page for jql (maxResults=1, key field only)
-// and reports how many issues it saw — enough for the HasChanges probe to answer
-// "is there anything new?" without paging the whole result set.
-func (c *jiraClient) countSince(ctx context.Context, jql string) (int, error) {
-	var res searchJQLResp
-	body := searchJQLReq{JQL: jql, Fields: []string{"key"}, MaxResults: 1}
-	if err := c.post(ctx, "/rest/api/3/search/jql", body, &res); err != nil {
-		return 0, err
-	}
-	return len(res.Issues), nil
-}
-
 // latestUpdated returns the `updated` timestamp of the most recently updated
 // issue for jql (which must ORDER BY updated DESC), or "" if there are none. The
 // change probe compares this against the stored ref as absolute instants in Go,

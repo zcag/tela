@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/zcag/tela/backend/internal/atlas/source/tracker"
 )
 
 // renderIssue turns one Jira issue into a markdown document: a title, a metadata
@@ -60,38 +62,21 @@ func renderIssue(is issue) string {
 	return b.String()
 }
 
-// renderSchema writes the project's surface metadata as schema.md. The section
-// headings + list shape are the contract parseSchemaSpine reads back, so the
-// spine is a deterministic function of this file (no second fetch).
+// renderSchema writes the project's surface metadata as schema.md (the
+// tracker.ParseSchemaSpine contract).
 func renderSchema(key string, m projectMetaData) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Jira Project %s — Schema\n\n", key)
-	b.WriteString("The deterministic surface inventory for this project: the issue types, ")
-	b.WriteString("statuses, components, custom fields, versions, and epics a complete ")
-	b.WriteString("knowledge base must cover.\n")
-
-	section(&b, "Issue Types", names(m.IssueTypes))
-	section(&b, "Statuses", names(m.Statuses))
-	section(&b, "Components", names(m.Components))
-	section(&b, "Custom Fields", names(m.CustomField))
-	section(&b, "Versions", names(m.Versions))
-	section(&b, "Epics", epicNames(m.IssueTypes))
-	return b.String()
-}
-
-// section writes a "## Title" heading and a "- item" list (or an em-dash when
-// empty), keeping the schema readable + spine-parseable.
-func section(b *strings.Builder, title string, items []string) {
-	fmt.Fprintf(b, "\n## %s\n\n", title)
-	if len(items) == 0 {
-		b.WriteString("—\n")
-		return
-	}
-	for _, it := range items {
-		if strings.TrimSpace(it) != "" {
-			fmt.Fprintf(b, "- %s\n", it)
-		}
-	}
+	return tracker.RenderSchema("Jira Project "+key,
+		"The deterministic surface inventory for this project: the issue types, "+
+			"statuses, components, custom fields, versions, and epics a complete "+
+			"knowledge base must cover.",
+		[]tracker.Section{
+			{Title: "Issue Types", Items: names(m.IssueTypes)},
+			{Title: "Statuses", Items: names(m.Statuses)},
+			{Title: "Components", Items: names(m.Components)},
+			{Title: "Custom Fields", Items: names(m.CustomField)},
+			{Title: "Versions", Items: names(m.Versions)},
+			{Title: "Epics", Items: epicNames(m.IssueTypes)},
+		})
 }
 
 // epicNames derives the Epic surface from the issue types: if the project has an

@@ -1,0 +1,14 @@
+config|1.0|schema.md:27|version
+config|Blocked|schema.md:15|status
+config|Done|schema.md:14|status
+config|In Progress|schema.md:13|status
+config|Story Points|schema.md:23|custom field
+config|To Do|schema.md:12|status
+db_model|Epic|schema.md:31|epic
+export|Epic|schema.md:7|issue type
+export|Story|schema.md:8|issue type
+export|Web|schema.md:19|component
+state|epic:ATL-1 (50%)|status.md:13|epic progress: Roadmap: 1 of 2 done [Blocked 1, Done 1]
+state|status:Blocked (1)|status.md:7|status: 1 issue(s) in "Blocked"
+state|status:Done (1)|status.md:8|status: 1 issue(s) in "Done"
+state|status:In Progress (1)|status.md:9|status: 1 issue(s) in "In Progress"

@@ -22,6 +22,7 @@ import (
 
 	"github.com/zcag/tela/backend/internal/atlas/core"
 	"github.com/zcag/tela/backend/internal/atlas/source"
+	"github.com/zcag/tela/backend/internal/atlas/source/tracker"
 )
 
 // Connector implements source.Connector for Jira projects. baseOverride, when
@@ -106,15 +107,15 @@ func (c *Connector) Acquire(ctx context.Context, src core.Source, workdir string
 	// status.md captures the project's *current state* (status distribution, epic
 	// progress, blocked/in-flight, recency) — what a tracker is actually about.
 	// It's a real, citeable source: inventoried, chunked + embedded like any other
-	// markdown, and its surface is must-cover via the spine (parseStatusSpine).
-	status := computeStatus(issues, time.Now().UTC())
-	if err := os.WriteFile(filepath.Join(dir, "status.md"), []byte(renderStatus(key, status)), 0o644); err != nil {
+	// markdown, and its surface is must-cover via the spine.
+	status := tracker.ComputeStatus(trackerIssues(issues), time.Now().UTC())
+	if err := os.WriteFile(filepath.Join(dir, "status.md"), []byte(tracker.RenderStatus("Jira Project "+key, status)), 0o644); err != nil {
 		return source.Snapshot{}, err
 	}
 
 	// Normalize the ref to RFC3339 so Delta's JQL comparison is stable. Fall back
 	// to now if the project has no issues (empty project still acquires cleanly).
-	ref := normalizeRef(latest)
+	ref := tracker.NormalizeRef(latest)
 	if ref == "" {
 		ref = time.Now().UTC().Format(time.RFC3339)
 	}
@@ -133,53 +134,7 @@ func (c *Connector) Inventory(ctx context.Context, snap source.Snapshot, src cor
 // progress hooks and the skip report, implementing source.ProgressConnector so
 // the engine drives the same progress UX as git.
 func (*Connector) InventoryWithProgress(ctx context.Context, snap source.Snapshot, src core.Source, onScan func(tracked int), onUnit source.Progress) ([]core.File, source.InventoryReport, error) {
-	var paths []string
-	err := filepath.Walk(snap.Dir, func(p string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if !info.IsDir() && strings.HasSuffix(p, ".md") {
-			rel, _ := filepath.Rel(snap.Dir, p)
-			paths = append(paths, rel)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, source.InventoryReport{}, err
-	}
-	sort.Strings(paths)
-	rep := source.InventoryReport{Tracked: len(paths)}
-	if onScan != nil {
-		onScan(len(paths))
-	}
-
-	var files []core.File
-	for i, rel := range paths {
-		if err := ctx.Err(); err != nil {
-			return nil, source.InventoryReport{}, err
-		}
-		data, err := os.ReadFile(filepath.Join(snap.Dir, rel))
-		if err != nil {
-			continue
-		}
-		if len(strings.TrimSpace(string(data))) == 0 {
-			rep.Empty++
-			continue
-		}
-		files = append(files, core.File{
-			Path:  rel,
-			Lang:  core.LangMarkdown,
-			Size:  len(data),
-			Lines: strings.Count(string(data), "\n") + 1,
-		})
-		if onUnit != nil {
-			onUnit(i+1, len(paths))
-		}
-	}
-	if len(files) > 0 {
-		rep.Langs = 1 // markdown only
-	}
-	return files, rep, nil
+	return tracker.Inventory(ctx, snap, onScan, onUnit)
 }
 
 // Spine extracts the Jira surface — the must-cover checklist — from the fetched
@@ -193,30 +148,7 @@ func (c *Connector) Spine(ctx context.Context, snap source.Snapshot, files []cor
 // SpineWithProgress is Spine plus a per-line progress tick, implementing
 // source.ProgressConnector.
 func (*Connector) SpineWithProgress(ctx context.Context, snap source.Snapshot, files []core.File, onUnit source.Progress) ([]core.SpineItem, error) {
-	data, err := os.ReadFile(filepath.Join(snap.Dir, "schema.md"))
-	if err != nil {
-		return nil, fmt.Errorf("jira spine: read schema.md: %w", err)
-	}
-	items := parseSchemaSpine(core.SourceText(data))
-
-	// The current-state surface (per-status + per-epic progress) is a must-cover
-	// part of the spine for a tracker, read back out of status.md the same way the
-	// schema surface is read out of schema.md. status.md may be absent for very old
-	// snapshots (acquired before this connector wrote it), so a missing file is not
-	// fatal — the schema surface still stands.
-	if sd, err := os.ReadFile(filepath.Join(snap.Dir, "status.md")); err == nil {
-		items = append(items, parseStatusSpine(core.SourceText(sd))...)
-	}
-
-	if onUnit != nil {
-		for i := range items {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			onUnit(i+1, len(items))
-		}
-	}
-	return dedupeSpine(items), nil
+	return tracker.Spine(ctx, snap, onUnit)
 }
 
 // Delta reports the in-scope issues that changed since fromRef using JQL
@@ -239,11 +171,11 @@ func (c *Connector) Delta(ctx context.Context, snap source.Snapshot, src core.So
 		// instance zone), so it over-fetches; trim to issues actually updated AFTER
 		// the ref via the UTC-normalized compare. This makes the changeset exact and
 		// drops the ref's own boundary issue (updated == ref).
-		if normalizeRef(is.Fields.Updated) <= normalizeRef(fromRef) {
+		if tracker.NormalizeRef(is.Fields.Updated) <= tracker.NormalizeRef(fromRef) {
 			continue
 		}
 		path := "issues/" + is.Key + ".md"
-		if is.Fields.Created != "" && normalizeRef(is.Fields.Created) >= normalizeRef(fromRef) {
+		if is.Fields.Created != "" && tracker.NormalizeRef(is.Fields.Created) >= tracker.NormalizeRef(fromRef) {
 			cs.Added = append(cs.Added, path)
 		} else {
 			cs.Modified = append(cs.Modified, path)
@@ -279,143 +211,14 @@ func (c *Connector) HasChanges(ctx context.Context, src core.Source, fromRef str
 	if latest == "" {
 		return false, nil // no issues — nothing to be stale against
 	}
-	return normalizeRef(latest) > normalizeRef(fromRef), nil
-}
-
-// --- spine extraction ------------------------------------------------------
-
-// parseSchemaSpine reads the deterministic surface back out of schema.md. The
-// schema is written by renderSchema with one fenced list per surface category;
-// this reads those lists so the spine is a pure function of the acquired schema
-// (no second network call). Line numbers point into schema.md.
-func parseSchemaSpine(md string) []core.SpineItem {
-	var items []core.SpineItem
-	lines := strings.Split(md, "\n")
-	section := ""
-	for i, ln := range lines {
-		if h := strings.TrimPrefix(ln, "## "); h != ln {
-			section = strings.TrimSpace(h)
-			continue
-		}
-		name := strings.TrimSpace(strings.TrimPrefix(ln, "- "))
-		if ln == name || name == "" { // not a list item
-			continue
-		}
-		var kind core.SpineKind
-		var detail string
-		switch section {
-		case "Issue Types":
-			kind, detail = core.KindExport, "issue type"
-		case "Components":
-			kind, detail = core.KindExport, "component"
-		case "Statuses":
-			kind, detail = core.KindConfig, "status"
-		case "Custom Fields":
-			kind, detail = core.KindConfig, "custom field"
-		case "Versions":
-			kind, detail = core.KindConfig, "version"
-		case "Epics":
-			kind, detail = core.KindDBModel, "epic"
-		default:
-			continue
-		}
-		items = append(items, core.SpineItem{Kind: kind, Name: name, File: "schema.md", Line: i + 1, Detail: detail})
-	}
-	return items
-}
-
-// parseStatusSpine reads the current-state surface back out of status.md. Each
-// `- status:<Name> (<n>) — …` line under "## Current state" and each
-// `- epic:<Key> (<pct>%) — …` line under "## Epics & progress" becomes a
-// KindState spine item whose Name is the leading token before the em-dash —
-// `status:In Progress (8)` / `epic:ATL-3 (40%)`. That token is what the progress
-// page is asked to echo, so coverage (which matches the item Name literally for
-// non-route/export kinds) resolves against the prose. Line numbers point into
-// status.md so the state surface is a citeable source.
-func parseStatusSpine(md string) []core.SpineItem {
-	var items []core.SpineItem
-	lines := strings.Split(md, "\n")
-	section := ""
-	for i, ln := range lines {
-		if h := strings.TrimPrefix(ln, "## "); h != ln {
-			section = strings.TrimSpace(h)
-			continue
-		}
-		item := strings.TrimSpace(strings.TrimPrefix(ln, "- "))
-		if ln == item || item == "" { // not a list item
-			continue
-		}
-		// the spine Name is the token before the " — " detail separator.
-		name, detail := item, ""
-		if k := strings.Index(item, " — "); k >= 0 {
-			name, detail = strings.TrimSpace(item[:k]), strings.TrimSpace(item[k+len(" — "):])
-		}
-		var kind core.SpineKind
-		var detailTag string
-		switch section {
-		case "Current state":
-			if !strings.HasPrefix(name, "status:") {
-				continue
-			}
-			kind, detailTag = core.KindState, "status"
-		case "Epics & progress":
-			if !strings.HasPrefix(name, "epic:") {
-				continue
-			}
-			kind, detailTag = core.KindState, "epic progress"
-		default:
-			continue
-		}
-		if detail != "" {
-			detailTag = detailTag + ": " + detail
-		}
-		items = append(items, core.SpineItem{Kind: kind, Name: name, File: "status.md", Line: i + 1, Detail: detailTag})
-	}
-	return items
-}
-
-func dedupeSpine(items []core.SpineItem) []core.SpineItem {
-	seen := map[string]bool{}
-	out := items[:0]
-	for _, it := range items {
-		k := string(it.Kind) + "|" + it.Name
-		if seen[k] {
-			continue
-		}
-		seen[k] = true
-		out = append(out, it)
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Kind != out[j].Kind {
-			return out[i].Kind < out[j].Kind
-		}
-		return out[i].Name < out[j].Name
-	})
-	return out
-}
-
-// --- ref helpers -----------------------------------------------------------
-
-// normalizeRef parses a Jira timestamp (RFC3339 or Jira's "2006-01-02T15:04:05.000-0700")
-// and re-emits RFC3339, so refs compare as plain strings. Unparseable input is
-// returned unchanged.
-func normalizeRef(s string) string {
-	if s == "" {
-		return ""
-	}
-	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05.000-0700", "2006-01-02T15:04:05.000Z0700"} {
-		if t, err := time.Parse(layout, s); err == nil {
-			return t.UTC().Format(time.RFC3339)
-		}
-	}
-	return s
+	return tracker.NormalizeRef(latest) > tracker.NormalizeRef(fromRef), nil
 }
 
 // jqlTime formats a ref for a JQL `updated >=` comparison: Jira expects
 // "yyyy-MM-dd HH:mm" (no seconds, space-separated, no zone), so we floor to the
 // minute in UTC. Unparseable refs fall back to a date-only form.
 func jqlTime(ref string) string {
-	r := normalizeRef(ref)
+	r := tracker.NormalizeRef(ref)
 	if t, err := time.Parse(time.RFC3339, r); err == nil {
 		return t.UTC().Format("2006-01-02 15:04")
 	}
