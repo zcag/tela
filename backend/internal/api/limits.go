@@ -551,10 +551,14 @@ func (s *Server) checkAndRecordLLMCall(ctx context.Context, acct account) *apiEr
 // chronological and index-friendly — no per-row casting.
 const atlasMonthFilter = `r.started_at >= to_char(date_trunc('month', (now() AT TIME ZONE 'UTC')), 'YYYY-MM-DD HH24:MI:SS')`
 
+// atlasOwnerJoin selects the account's runs by the account each run was
+// billed to when queued (atlas_runs.account_*), not the project's owner now: a
+// transferred project's past runs stay with the account that paid for them.
 const atlasOwnerJoin = `FROM atlas_runs r
 	  JOIN atlas_sources s  ON s.id = r.source_id
 	  JOIN atlas_projects p ON p.id = s.project_id
-	 WHERE p.owner_kind = $1 AND p.owner_id = $2 AND ` + atlasMonthFilter
+	 WHERE COALESCE(r.account_kind, p.owner_kind) = $1
+	   AND COALESCE(r.account_id, p.owner_id) = $2 AND ` + atlasMonthFilter
 
 // countAtlasRunsThisMonth counts the account's runs this calendar month,
 // EXCLUDING failed ones. A failed run is not the user's consumption: the runs

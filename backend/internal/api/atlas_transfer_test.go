@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/zcag/tela/backend/internal/auth"
 )
 
 func atlasOwnerOf(t *testing.T, d *sql.DB, projectID int64) string {
@@ -153,5 +156,53 @@ func TestAtlasOutputSpace_AdoptsMappedSpace(t *testing.T) {
 	reloaded, _ := loadAtlasProject(ctx, d, pid)
 	if reloaded.OutputSpaceID == nil || *reloaded.OutputSpaceID != moved {
 		t.Fatalf("adopted space not persisted: %+v", reloaded.OutputSpaceID)
+	}
+}
+
+// Monthly usage stays with the account that owned the project when the run was
+// queued: a transfer moves future runs, not this month's past ones.
+func TestAtlasTransfer_UsageStaysWithPayer(t *testing.T) {
+	t.Setenv("TELA_LLM_URL", "http://127.0.0.1:1/v1")
+	t.Setenv("TELA_RAG_EMBED_URL", "http://127.0.0.1:1")
+	d := newAPITestDB(t)
+	srv := New(d)
+	ctx := context.Background()
+	alice := seedUser(t, d, "alice", "alicepw12", false)
+	org := seedOrg(t, d, "Acme", "acme")
+	seedOrgMember(t, d, org, alice, orgRoleAdmin)
+	pid := seedAtlasProject(t, d, "Repo Docs", accountUser, alice, 0, 0)
+	src := seedAtlasSource(t, d, pid, "/nonexistent/atlas-repo", "")
+
+	runID, ae := srv.atlas.StartRun(ctx, src)
+	if ae != nil {
+		t.Fatalf("start run: %+v", ae)
+	}
+	var kind string
+	var id int64
+	if err := d.QueryRow(`SELECT account_kind, account_id FROM atlas_runs WHERE id=$1`, runID).Scan(&kind, &id); err != nil || kind != accountUser || id != alice {
+		t.Fatalf("run not stamped with the owner: %s:%d err=%v", kind, id, err)
+	}
+	// The dispatcher picks the run up (and fails it: the repo doesn't exist);
+	// wait for it to settle, then count it as a finished run.
+	for i := 0; i < 600; i++ {
+		var st string
+		d.QueryRow(`SELECT status FROM atlas_runs WHERE id=$1`, runID).Scan(&st)
+		if st != "pending" && st != "running" {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if _, err := d.Exec(`UPDATE atlas_runs SET status='done' WHERE id=$1`, runID); err != nil {
+		t.Fatal(err)
+	}
+
+	u := &auth.User{ID: alice}
+	if ae := srv.transferAtlasProjectCore(ctx, u, nil, pid, transferAtlasProjectRequest{OrgID: &org}); ae != nil {
+		t.Fatalf("transfer: %+v", ae)
+	}
+	personal, _ := countAtlasRunsThisMonth(ctx, d, account{Kind: accountUser, ID: alice})
+	orgRuns, _ := countAtlasRunsThisMonth(ctx, d, account{Kind: accountOrg, ID: org})
+	if personal != 1 || orgRuns != 0 {
+		t.Fatalf("runs this month: personal=%d org=%d, want 1/0", personal, orgRuns)
 	}
 }

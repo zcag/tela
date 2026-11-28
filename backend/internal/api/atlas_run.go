@@ -77,7 +77,10 @@ func (m *atlasManager) StartRun(ctx context.Context, sourceID int64) (int64, *ap
 
 	var runID int64
 	if err := m.s.DB.QueryRowContext(ctx,
-		`INSERT INTO atlas_runs (source_id, kind, status) VALUES ($1, 'full', 'pending') RETURNING id`,
+		`INSERT INTO atlas_runs (source_id, kind, status, account_kind, account_id)
+		 SELECT s.id, 'full', 'pending', p.owner_kind, p.owner_id
+		   FROM atlas_sources s JOIN atlas_projects p ON p.id = s.project_id
+		  WHERE s.id = $1 RETURNING id`,
 		sourceID).Scan(&runID); err != nil {
 		return 0, &apiErr{http.StatusInternalServerError, "internal", "create run failed"}
 	}

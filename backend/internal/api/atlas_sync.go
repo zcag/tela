@@ -173,7 +173,10 @@ func (m *atlasManager) StartDelta(ctx context.Context, sourceID int64) (int64, b
 	csJSON, _ := json.Marshal(cs)
 	var runID int64
 	if err := m.s.DB.QueryRowContext(ctx,
-		`INSERT INTO atlas_runs (source_id, kind, baseline_id, changeset_json, status) VALUES ($1,'delta',$2,$3,'pending') RETURNING id`,
+		`INSERT INTO atlas_runs (source_id, kind, baseline_id, changeset_json, status, account_kind, account_id)
+		 SELECT s.id, 'delta', $2, $3, 'pending', p.owner_kind, p.owner_id
+		   FROM atlas_sources s JOIN atlas_projects p ON p.id = s.project_id
+		  WHERE s.id = $1 RETURNING id`,
 		sourceID, baselineID, string(csJSON)).Scan(&runID); err != nil {
 		return 0, false, &apiErr{http.StatusInternalServerError, "internal", "create run failed"}
 	}
