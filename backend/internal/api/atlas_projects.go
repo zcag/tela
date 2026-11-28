@@ -175,10 +175,10 @@ type atlasProjectDTO struct {
 	// (deleted repo, dead credential). Counted separately from StaleSources — and
 	// shown ahead of it — because a project whose sources are all unreachable was
 	// otherwise indistinguishable from a fresh one on this list.
-	UnreachableSources int `json:"unreachable_sources"`
-	LastRun            *atlasLastRun  `json:"last_run"`
-	CreatedAt          string         `json:"created_at"`
-	CanManage          bool           `json:"can_manage"`
+	UnreachableSources int           `json:"unreachable_sources"`
+	LastRun            *atlasLastRun `json:"last_run"`
+	CreatedAt          string        `json:"created_at"`
+	CanManage          bool          `json:"can_manage"`
 	// ScheduledAllowed reports whether the owning account's plan includes scheduled
 	// Atlas auto-refresh (paid/trial). When false, auto_update is a no-op server-side
 	// (the scheduler skips it) — the UI shows manual-only + an upgrade affordance.

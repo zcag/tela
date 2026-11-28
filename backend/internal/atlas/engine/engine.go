@@ -14,14 +14,16 @@ import (
 	"github.com/zcag/tela/backend/internal/atlas/source"
 	gitsrc "github.com/zcag/tela/backend/internal/atlas/source/git"
 	jirasrc "github.com/zcag/tela/backend/internal/atlas/source/jira"
+	linearsrc "github.com/zcag/tela/backend/internal/atlas/source/linear"
 )
 
 // connectors is the registry of source-type → connector. The source-front
 // stages (acquire/inventory/spine) select by rc.Source.Type; a new source type
-// is a new entry here, not edits across the stages (git + jira today).
+// is a new entry here, not edits across the stages (git, jira, linear).
 var connectors = map[string]source.Connector{
-	gitsrc.New().Type():  gitsrc.New(),
-	jirasrc.New().Type(): jirasrc.New(),
+	gitsrc.New().Type():    gitsrc.New(),
+	jirasrc.New().Type():   jirasrc.New(),
+	linearsrc.New().Type(): linearsrc.New(),
 }
 
 // connectorFor returns the connector for a source type, or an error naming the

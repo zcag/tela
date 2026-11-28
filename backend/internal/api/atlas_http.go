@@ -10,12 +10,13 @@ import (
 	"time"
 
 	"github.com/zcag/tela/backend/internal/atlas/core"
+	"github.com/zcag/tela/backend/internal/atlas/engine"
 )
 
 // ── request / response shapes ───────────────────────────────────────────────
 
 type atlasSourceCreateReq struct {
-	Type     string `json:"type"` // "git" | "jira"
+	Type     string `json:"type"` // "git" | "jira" | "linear"
 	Location string `json:"location"`
 	Name     string `json:"name"`
 	Branch   string `json:"branch"`
@@ -158,8 +159,8 @@ func (s *Server) CreateAtlasSource(w http.ResponseWriter, r *http.Request) {
 	if req.Type == "" {
 		req.Type = string(core.SourceGit)
 	}
-	if req.Type != string(core.SourceGit) && req.Type != string(core.SourceJira) {
-		writeError(w, http.StatusBadRequest, "unsupported_type", "type must be 'git' or 'jira'")
+	if !engine.SupportsType(core.SourceType(req.Type)) {
+		writeError(w, http.StatusBadRequest, "unsupported_type", "type must be 'git', 'jira' or 'linear'")
 		return
 	}
 	if req.Location == "" {
@@ -175,6 +176,22 @@ func (s *Server) CreateAtlasSource(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.CredID == nil {
 			writeError(w, http.StatusBadRequest, "invalid_source", "jira sources require a credential (email + API token)")
+			return
+		}
+	}
+	// linear reads one team (key in subpath) over GraphQL with an API key; the
+	// location is the workspace URL, which citations link issues under.
+	if req.Type == string(core.SourceLinear) {
+		if req.Subpath == "" {
+			writeError(w, http.StatusBadRequest, "invalid_source", "linear sources require subpath (the team key)")
+			return
+		}
+		if !strings.HasPrefix(req.Location, "https://linear.app/") {
+			writeError(w, http.StatusBadRequest, "invalid_source", "linear location must be the workspace URL, https://linear.app/<workspace>")
+			return
+		}
+		if req.CredID == nil {
+			writeError(w, http.StatusBadRequest, "invalid_source", "linear sources require a credential (API key)")
 			return
 		}
 	}

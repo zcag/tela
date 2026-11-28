@@ -7,13 +7,13 @@ import "time"
 // Connection is a reusable, named LLM backend (chat + embeddings). Projects
 // reference one so endpoints/models live in one place and can be tested.
 type Connection struct {
-	ID         int64     `json:"id"`
-	Name       string    `json:"name"`
-	BaseURL    string    `json:"base_url"`  // chat endpoint
-	EmbedURL   string    `json:"embed_url"` // embeddings endpoint (falls back to base)
-	APIKey     string    `json:"api_key"`
-	ChatModel  string    `json:"chat_model"`
-	EmbedModel string    `json:"embed_model"`
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	BaseURL    string `json:"base_url"`  // chat endpoint
+	EmbedURL   string `json:"embed_url"` // embeddings endpoint (falls back to base)
+	APIKey     string `json:"api_key"`
+	ChatModel  string `json:"chat_model"`
+	EmbedModel string `json:"embed_model"`
 	// prices in USD per 1M tokens (0 = free, e.g. local). Cost is computed from a
 	// run's Usage × these, so swapping to a priced cloud model fills cost in.
 	InputPrice  float64 `json:"input_price"`
@@ -94,9 +94,23 @@ func (m ModelCfg) EmbedBase() string {
 type SourceType string
 
 const (
-	SourceGit  SourceType = "git"
-	SourceJira SourceType = "jira"
+	SourceGit    SourceType = "git"
+	SourceJira   SourceType = "jira"
+	SourceLinear SourceType = "linear"
 )
+
+// IsTracker reports an issue-tracker source: acquired as issues + schema.md +
+// status.md (source/tracker) and documented on the engine's tracker path
+// (current state first) rather than as a codebase.
+func (t SourceType) IsTracker() bool { return t == SourceJira || t == SourceLinear }
+
+// TrackerLabel names what a tracker source's scope key identifies.
+func (t SourceType) TrackerLabel() string {
+	if t == SourceLinear {
+		return "Linear Team"
+	}
+	return "Jira Project"
+}
 
 // Source is something to ingest, attached to a project. Location is a git URL
 // or a local path; Ref pins a commit (filled in at acquire time). The optional

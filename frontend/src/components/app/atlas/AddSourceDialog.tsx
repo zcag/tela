@@ -13,7 +13,15 @@ import {
 import { useMe } from '../../../lib/queries/auth'
 import { Field } from './NewProjectDialog'
 
-// Derive a default source name from a git URL / jira key (last path segment).
+// Per-type copy. A tracker source is a base URL plus a scope key (subpath):
+// the Jira project key, or the Linear team key.
+const SOURCE_FORM: Record<AtlasSourceType, { label: string; location: string; locationHint: string; key?: string; keyHint?: string }> = {
+  git: { label: 'Git repo', location: 'Repository URL', locationHint: 'https://github.com/org/repo' },
+  jira: { label: 'Jira project', location: 'Jira base URL', locationHint: 'https://org.atlassian.net', key: 'Project key', keyHint: 'PROJ' },
+  linear: { label: 'Linear team', location: 'Workspace URL', locationHint: 'https://linear.app/acme', key: 'Team key', keyHint: 'ENG' },
+}
+
+// Derive a default source name from a git URL (last path segment).
 function deriveName(loc: string): string {
   const cleaned = loc.trim().replace(/\.git$/, '').replace(/\/+$/, '')
   const seg = cleaned.split(/[/:]/).filter(Boolean).pop() ?? ''
@@ -40,13 +48,14 @@ export function AddSourceDialog({
   const [nameTouched, setNameTouched] = useState(false)
   const [branch, setBranch] = useState('')
   const [subpath, setSubpath] = useState('')
+  const [include, setInclude] = useState('')
   const [credId, setCredId] = useState<string>('')
   const [err, setErr] = useState<string | null>(null)
 
   useEffect(() => {
     if (open) {
       setType('git'); setLocation(''); setName(''); setNameTouched(false)
-      setBranch(''); setSubpath(''); setCredId(''); setErr(null)
+      setBranch(''); setSubpath(''); setInclude(''); setCredId(''); setErr(null)
     }
   }, [open])
 
@@ -65,10 +74,12 @@ export function AddSourceDialog({
         return { ...c, label: personal && !ownedByProject ? `${c.name} (personal — private to you)` : c.name }
       })
   }, [credsQ.data, owner, type, meId])
-  const effectiveName = nameTouched ? name : deriveName(location)
+  const form = SOURCE_FORM[type]
+  const effectiveName = nameTouched ? name : form.key ? subpath.trim().toUpperCase() : deriveName(location)
+  const canSubmit = location.trim() !== '' && (!form.key || subpath.trim() !== '')
 
   async function submit() {
-    if (!location.trim()) return
+    if (!canSubmit) return
     setErr(null)
     try {
       await create.mutateAsync({
@@ -77,6 +88,7 @@ export function AddSourceDialog({
         name: effectiveName.trim() || undefined,
         branch: branch.trim() || undefined,
         subpath: subpath.trim() || undefined,
+        include: type === 'linear' ? include.trim() || undefined : undefined,
         cred_id: credId ? Number(credId) : undefined,
       })
       onOpenChange(false)
@@ -99,14 +111,28 @@ export function AddSourceDialog({
           <div className="grid grid-cols-[8rem_1fr] gap-[var(--space-3)]">
             <Field label="Type">
               <Select value={type} onChange={(e) => setType(e.target.value as AtlasSourceType)}>
-                <option value="git">Git repo</option>
-                <option value="jira">Jira project</option>
+                {(Object.keys(SOURCE_FORM) as AtlasSourceType[]).map((t) => (
+                  <option key={t} value={t}>{SOURCE_FORM[t].label}</option>
+                ))}
               </Select>
             </Field>
-            <Field label={type === 'git' ? 'Repository URL' : 'Jira base · project key'}>
-              <Input value={location} onChange={(e) => setLocation(e.target.value)} placeholder={type === 'git' ? 'https://github.com/org/repo' : 'https://org.atlassian.net · PROJ'} autoFocus />
+            <Field label={form.location}>
+              <Input value={location} onChange={(e) => setLocation(e.target.value)} placeholder={form.locationHint} autoFocus />
             </Field>
           </div>
+
+          {form.key && (
+            <div className="grid grid-cols-2 gap-[var(--space-3)]">
+              <Field label={form.key}>
+                <Input value={subpath} onChange={(e) => setSubpath(e.target.value)} placeholder={form.keyHint} />
+              </Field>
+              {type === 'linear' && (
+                <Field label="Projects" hint="Comma-separated project names; blank for the whole team.">
+                  <Input value={include} onChange={(e) => setInclude(e.target.value)} placeholder="Auth revamp, Billing" />
+                </Field>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-[var(--space-3)]">
             <Field label="Name" hint="Folder name in the space.">
@@ -125,7 +151,7 @@ export function AddSourceDialog({
             </Field>
           )}
 
-          <Field label="Credential" hint={creds.length === 0 ? 'None needed for public repos. Add one under Credentials for private sources.' : 'Reused across sources with the same owner.'}>
+          <Field label="Credential" hint={creds.length === 0 ? (type === 'git' ? 'None needed for public repos. Add one under Credentials for private sources.' : 'Required: add one under Credentials first.') : 'Reused across sources with the same owner.'}>
             <Select value={credId} onChange={(e) => setCredId(e.target.value)} disabled={creds.length === 0}>
               <option value="">{type === 'git' ? 'Public — no credential' : 'None'}</option>
               {creds.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
@@ -137,7 +163,7 @@ export function AddSourceDialog({
 
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button variant="primary" disabled={!location.trim() || create.isPending} onClick={submit}>
+          <Button variant="primary" disabled={!canSubmit || create.isPending} onClick={submit}>
             {create.isPending && <Loader2 className="size-[var(--space-4)] motion-safe:animate-spin" />}Add source
           </Button>
         </DialogFooter>

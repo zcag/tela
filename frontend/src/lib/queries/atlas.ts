@@ -5,7 +5,7 @@ import { api } from '../api'
 
 // Mirrors the backend atlas DTOs (internal/api/atlas_projects.go,
 // atlas_http.go, atlas_credentials.go) + core types (internal/atlas/core).
-// atlas turns git repos / Jira projects into coverage-audited docs in a managed
+// atlas turns git repos / Jira projects / Linear teams into coverage-audited docs in a managed
 // output space, organised under owner-scoped Projects. See docs/atlas.md.
 //
 // Direction-agnostic data layer: query hooks, mutations with cache
@@ -14,7 +14,7 @@ import { api } from '../api'
 // ── enums ───────────────────────────────────────────────────────────────────
 
 export type AtlasOwnerKind = 'user' | 'org'
-export type AtlasSourceType = 'git' | 'jira'
+export type AtlasSourceType = 'git' | 'jira' | 'linear'
 export type AtlasCadence = '' | 'hourly' | 'daily' | 'weekly' | 'monthly'
 // Projected monthly Atlas GPU spend against the plan cap (GET /api/atlas/budget).
 // cap_minutes null = unlimited plan. `estimated` means at least one project had

@@ -125,7 +125,7 @@ export function AtlasHome() {
           <EmptyState
             icon={FolderGit2}
             title="No projects yet"
-            description="Point Atlas at a git repo or Jira project and it generates coverage-audited docs into a space — then keeps them current."
+            description="Point Atlas at a git repo, Jira project or Linear team and it generates coverage-audited docs into a space — then keeps them current."
             actions={
               <Button variant="primary" onClick={() => setNewOpen(true)} disabled={ownerOptions.length === 0}>
                 <Plus className="size-[var(--space-4)]" /> New project

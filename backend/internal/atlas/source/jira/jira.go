@@ -227,4 +227,3 @@ func jqlTime(ref string) string {
 	}
 	return ref
 }
-

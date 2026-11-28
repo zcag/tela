@@ -23,7 +23,7 @@ type outlineStage struct{}
 func (outlineStage) Name() core.StageName { return core.StageOutline }
 
 func (outlineStage) Run(ctx context.Context, rc *RunContext) error {
-	jira := rc.Source != nil && rc.Source.Type == core.SourceJira
+	tracker := rc.Source != nil && rc.Source.Type.IsTracker()
 	rc.Info("planning pages from %d files / %d surface items", len(rc.Art.Files), len(rc.Art.Spine))
 
 	// The page plan is source-type-aware. A repo is documented as a static
@@ -31,8 +31,8 @@ func (outlineStage) Run(ctx context.Context, rc *RunContext) error {
 	// headline is its current state/progress, not an architecture overview — so it
 	// gets a tracker-shaped overview brief and outline prompt.
 	sys, user := outlineSystem, outlineUser(buildOverview(rc))
-	if jira {
-		sys, user = outlineJiraSystem, outlineJiraUser(buildJiraOverview(rc))
+	if tracker {
+		sys, user = outlineTrackerSystem, outlineTrackerUser(buildTrackerOverview(rc))
 	}
 
 	// atlas's outline is a single LLM call; an empty/truncated response (the model
@@ -80,7 +80,7 @@ func (outlineStage) Run(ctx context.Context, rc *RunContext) error {
 		{"Data & Persistence", []core.SpineKind{core.KindDBModel}},
 		{"External Calls & Integrations", []core.SpineKind{core.KindOutbound}},
 	}
-	if jira {
+	if tracker {
 		refPages = []struct {
 			title string
 			kinds []core.SpineKind
@@ -192,15 +192,15 @@ func buildOverview(rc *RunContext) string {
 	return b.String()
 }
 
-// buildJiraOverview condenses a Jira project into a tracker-planning brief: the
+// buildTrackerOverview condenses a Jira project into a tracker-planning brief: the
 // current state (status.md verbatim — counts, epic progress, blocked/in-flight,
 // recency) leading, then the project schema surface (types, statuses, components,
 // epics) from schema.md. Parallel to buildOverview, but state-first: the plan it
 // seeds is about *where the project stands*, not a code architecture.
-func buildJiraOverview(rc *RunContext) string {
+func buildTrackerOverview(rc *RunContext) string {
 	var b strings.Builder
 	key := strings.ToUpper(strings.Trim(rc.Source.Subpath, "/"))
-	fmt.Fprintf(&b, "# Jira Project: %s (%d issues, %d surface items)\n\n", key, len(rc.Art.Files), len(rc.Art.Spine))
+	fmt.Fprintf(&b, "# %s: %s (%d issues, %d surface items)\n\n", rc.Source.Type.TrackerLabel(), key, len(rc.Art.Files), len(rc.Art.Spine))
 
 	if s := readSnapshotFile(rc, "status.md"); s != "" {
 		b.WriteString("## Current state (status.md — the headline)\n")

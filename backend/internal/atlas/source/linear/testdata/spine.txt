@@ -1,0 +1,11 @@
+config|Blocked|schema.md:8|status
+config|Done|schema.md:10|status
+config|In Review|schema.md:9|status
+config|Todo|schema.md:7|status
+db_model|Auth revamp|schema.md:19|project
+export|backend|schema.md:14|label
+export|frontend|schema.md:15|label
+state|epic:Auth revamp (50%)|status.md:13|epic progress: Auth revamp: 1 of 2 done [Done 1, In Review 1]
+state|status:Blocked (1)|status.md:7|status: 1 issue(s) in "Blocked"
+state|status:Done (1)|status.md:8|status: 1 issue(s) in "Done"
+state|status:In Review (1)|status.md:9|status: 1 issue(s) in "In Review"

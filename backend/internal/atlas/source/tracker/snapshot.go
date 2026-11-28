@@ -20,7 +20,7 @@ type Section struct {
 
 // schemaKinds maps a schema.md heading to the spine kind its items become.
 // Jira writes Issue Types / Components / Statuses / Custom Fields / Versions /
-// Epics; Linear writes Labels / Statuses / Projects / Cycles.
+// Epics; Linear writes Statuses / Labels / Projects.
 var schemaKinds = map[string]struct {
 	kind   core.SpineKind
 	detail string
@@ -31,7 +31,6 @@ var schemaKinds = map[string]struct {
 	"Statuses":      {core.KindConfig, "status"},
 	"Custom Fields": {core.KindConfig, "custom field"},
 	"Versions":      {core.KindConfig, "version"},
-	"Cycles":        {core.KindConfig, "cycle"},
 	"Epics":         {core.KindDBModel, "epic"},
 	"Projects":      {core.KindDBModel, "project"},
 }

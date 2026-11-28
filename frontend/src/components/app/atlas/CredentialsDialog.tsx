@@ -46,7 +46,7 @@ export function CredentialsDialog({
         name: name.trim(),
         kind,
         value: value.trim(),
-        meta: user.trim() ? (kind === 'jira' ? { email: user.trim() } : { username: user.trim() }) : undefined,
+        meta: kind !== 'linear' && user.trim() ? (kind === 'jira' ? { email: user.trim() } : { username: user.trim() }) : undefined,
       })
       setAdding(false)
       setName('')
@@ -111,10 +111,11 @@ export function CredentialsDialog({
                   <Select value={kind} onChange={(e) => { setKind(e.target.value as AtlasSourceType); setUser('') }}>
                     <option value="git">Git token</option>
                     <option value="jira">Jira token</option>
+                    <option value="linear">Linear API key</option>
                   </Select>
                 </Field>
               </div>
-              {kind === 'jira' ? (
+              {kind === 'linear' ? null : kind === 'jira' ? (
                 <Field label="Jira account email" hint="Jira authenticates as email + token; the token alone will not work.">
                   <Input value={user} onChange={(e) => setUser(e.target.value)} placeholder="you@org.com" />
                 </Field>
@@ -123,7 +124,7 @@ export function CredentialsDialog({
                   <Input value={user} onChange={(e) => setUser(e.target.value)} placeholder="x-access-token" />
                 </Field>
               )}
-              <Field label="Token" hint="Stored encrypted; never displayed again."><Input type="password" value={value} onChange={(e) => setValue(e.target.value)} placeholder="ghp_…" /></Field>
+              <Field label="Token" hint="Stored encrypted; never displayed again."><Input type="password" value={value} onChange={(e) => setValue(e.target.value)} placeholder={kind === 'linear' ? 'lin_api_…' : 'ghp_…'} /></Field>
               {err && <p className="text-[length:var(--text-sm)] text-[var(--accent-negative-fg)]">{err}</p>}
               <div className="flex justify-end gap-[var(--space-2)]">
                 <Button variant="ghost" size="sm" onClick={() => setAdding(false)}>Cancel</Button>

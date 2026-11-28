@@ -16,7 +16,7 @@ type atlasCredCreateReq struct {
 	OwnerKind string            `json:"owner_kind"`     // "user" | "org"
 	OwnerID   int64             `json:"owner_id"`       // the owning user or org id
 	Name      string            `json:"name"`           // unique within (owner_kind, owner_id)
-	Kind      string            `json:"kind"`           // "git" | "jira"
+	Kind      string            `json:"kind"`           // "git" | "jira" | "linear"
 	Value     string            `json:"value"`          // the token (write-only)
 	Meta      map[string]string `json:"meta,omitempty"` // git: {username}; jira: {email, base_url}
 }
@@ -33,7 +33,7 @@ type atlasCredDTO struct {
 	CreatedAt string            `json:"created_at"`
 }
 
-var atlasCredKinds = map[string]bool{string(core.SourceGit): true, string(core.SourceJira): true}
+var atlasCredKinds = map[string]bool{string(core.SourceGit): true, string(core.SourceJira): true, string(core.SourceLinear): true}
 
 // ── owner-scoped: credential CRUD ───────────────────────────────────────────
 
@@ -93,7 +93,7 @@ func (s *Server) CreateAtlasCredential(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !atlasCredKinds[req.Kind] {
-		writeError(w, http.StatusBadRequest, "invalid_kind", "kind must be 'git' or 'jira'")
+		writeError(w, http.StatusBadRequest, "invalid_kind", "kind must be 'git', 'jira' or 'linear'")
 		return
 	}
 	if req.Value == "" {

@@ -25,11 +25,11 @@ Rules:
 - "topics" are search keywords (symbols, file names, concepts) used to retrieve the right source for that page.`
 }
 
-const outlineJiraSystem = `You are a delivery lead writing the living documentation for a Jira project — an issue TRACKER, not a codebase.
+const outlineTrackerSystem = `You are a delivery lead writing the living documentation for an issue-tracker project (Jira or Linear) — an issue TRACKER, not a codebase.
 A tracker's documentation is about its CURRENT STATE and PROGRESS: what is in each status, how far each epic has come, what is blocked or in flight, and what moved recently — NOT a static architecture overview.
 Plan a TIGHT, NON-OVERLAPPING set of AT MOST TWO narrative pages that do not re-derive the same state. Be lean: no filler, no overlapping pages.`
 
-func outlineJiraUser(overview string) string {
+func outlineTrackerUser(overview string) string {
 	return overview + `
 
 Return ONLY a JSON array (no prose, no code fences) of AT MOST 2 pages, in this order:
@@ -95,29 +95,29 @@ Do not include any other text outside the page itself.`
 const summaryDirective = `7. On the VERY LAST line, output a one-sentence plain-text summary of THIS page for someone browsing a list of pages — grounded only in what the page says, no markdown, and stating the substance directly (do NOT open with "This page…" / "This document…") — wrapped exactly as: <!-- SUMMARY: your sentence -->`
 
 // draftUserCode is the git/code draft prompt: the base draft + the code-density
-// rule (no rationale-essay filler). The jira path uses draftUserJira instead.
+// rule (no rationale-essay filler). The jira path uses draftUserTracker instead.
 func draftUserCode(title, summary, context string) string {
 	return draftUser(title, summary, context) + codeDensityRules
 }
 
-// jiraDensityRules are appended to the draft/refine prompts ONLY on the Jira
+// trackerDensityRules are appended to the draft/refine prompts ONLY on the Jira
 // (tracker) path. They keep tracker pages dense and factual — no management-speak,
 // no speculation beyond the tickets, no repeated state across pages. The git/code
 // prompts never see these, so code docs keep their architecture/why narrative.
-const jiraDensityRules = `
+const trackerDensityRules = `
 
-This is a TRACKER page (a Jira project's living state), so write it dense and factual:
+This is a TRACKER page (an issue-tracker project's living state), so write it dense and factual:
 - Prefer TABLES for state (status counts, epic progress, in-flight/blocked) over prose paragraphs.
 - NO "Why This Matters", "Key Takeaways", management-speak, or "ultimately…/this enables…" filler sections. State the facts; stop.
 - NO speculation beyond the tickets — do NOT invent process or workflow that isn't in the data (e.g. don't say work merges "typically via a pull request"). If it's not in the tickets/status, don't claim it.
 - Cover DISTINCT ground: do NOT repeat the same status counts or epic table that another page owns. The dashboard owns status distribution + blocked/in-flight; the roadmap owns per-epic detail.`
 
-func draftUserJira(title, summary, context string) string {
-	return draftUser(title, summary, context) + jiraDensityRules
+func draftUserTracker(title, summary, context string) string {
+	return draftUser(title, summary, context) + trackerDensityRules
 }
 
-func refineUserJira(title, draft, context string) string {
-	return refineUser(title, draft, context) + jiraDensityRules
+func refineUserTracker(title, draft, context string) string {
+	return refineUser(title, draft, context) + trackerDensityRules
 }
 
 const refineSystem = `You are a senior reviewer improving a draft documentation page. You make it more accurate, complete, and clear —

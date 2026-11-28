@@ -144,7 +144,7 @@ export function AtlasProject() {
       </div>
       {sources.length === 0 ? (
         <div className="flex flex-col items-center gap-[var(--space-3)] rounded-[var(--radius-lg)] border border-dashed border-[var(--border-subtle)] py-[var(--space-6)] text-center">
-          <p className="text-[length:var(--text-sm)] text-[var(--text-muted)]">No sources yet. Add a git repo or Jira project to generate docs from.</p>
+          <p className="text-[length:var(--text-sm)] text-[var(--text-muted)]">No sources yet. Add a git repo, Jira project or Linear team to generate docs from.</p>
           {canManage && <Button variant="secondary" onClick={() => setAddOpen(true)}><Plus className="size-[var(--space-4)]" /> Add source</Button>}
         </div>
       ) : (
@@ -224,7 +224,7 @@ function SourceCard({ s, projectId, canManage, space }: { s: AtlasSource; projec
       <div className="flex items-start justify-between gap-[var(--space-3)]">
         <div className="min-w-0">
           <div className="flex items-center gap-[var(--space-2)]">
-            {s.type === 'jira' ? <Layers className="size-[var(--space-4)] text-[var(--text-muted)]" /> : <FolderGit2 className="size-[var(--space-4)] text-[var(--text-muted)]" />}
+            {s.type !== 'git' ? <Layers className="size-[var(--space-4)] text-[var(--text-muted)]" /> : <FolderGit2 className="size-[var(--space-4)] text-[var(--text-muted)]" />}
             <span className="truncate text-[length:var(--text-base)] font-semibold text-[var(--text-primary)]">{s.name}</span>
             {unreachable ? (
               <StatusBadge tone="negative" title={s.probe_error}>Unreachable</StatusBadge>

@@ -398,11 +398,11 @@ func sourceName(s core.Source) string {
 }
 
 // sourceKindLabel is the type tag appended to a per-source root title ("repo" for
-// a git repo, "jira" for a jira project) so sibling sources in a project read
+// a git repo, the tracker's name for a tracker source) so sibling sources in a project read
 // clearly, e.g. "billing - repo" next to "OPS - jira".
 func sourceKindLabel(t core.SourceType) string {
-	if t == core.SourceJira {
-		return "jira"
+	if t.IsTracker() {
+		return string(t)
 	}
 	return "repo"
 }

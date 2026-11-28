@@ -138,6 +138,43 @@ func TestAtlasJiraSourceValidation(t *testing.T) {
 	}
 }
 
+func TestAtlasLinearSourceValidation(t *testing.T) {
+	ts, d := newWiredServer(t)
+	alice := seedUser(t, d, "alice", "alicepw12", false)
+	pid := seedAtlasProject(t, d, "Tracker Docs", accountUser, alice, 0, 0)
+	ca := loginClient(t, ts, "alice", "alicepw12")
+	sources := fmt.Sprintf("%s/api/atlas/projects/%d/sources", ts.URL, pid)
+
+	st, rb := atlasReq(t, ca, "POST", ts.URL+"/api/atlas/credentials",
+		fmt.Sprintf(`{"owner_kind":"user","owner_id":%d,"name":"lin","kind":"linear","value":"lin_api_x"}`, alice))
+	if st != http.StatusCreated {
+		t.Fatalf("linear credential without meta: status=%d body=%s", st, rb)
+	}
+	var cred struct {
+		Credential struct {
+			ID int64 `json:"id"`
+		} `json:"credential"`
+	}
+	json.Unmarshal([]byte(rb), &cred)
+
+	for _, c := range []struct{ body, want string }{
+		{`{"type":"linear","location":"https://linear.app/acme"}`, "subpath"},
+		{`{"type":"linear","location":"https://acme.example","subpath":"ENG"}`, "workspace URL"},
+		{`{"type":"linear","location":"https://linear.app/acme","subpath":"ENG"}`, "credential"},
+	} {
+		if st, rb := atlasReq(t, ca, "POST", sources, c.body); st != http.StatusBadRequest || !strings.Contains(rb, c.want) {
+			t.Fatalf("%s: want 400 mentioning %q, got %d %s", c.body, c.want, st, rb)
+		}
+	}
+	body := fmt.Sprintf(`{"type":"linear","location":"https://linear.app/acme","subpath":"ENG","include":"Auth revamp","cred_id":%d}`, cred.Credential.ID)
+	if st, rb := atlasReq(t, ca, "POST", sources, body); st != http.StatusCreated || !strings.Contains(rb, `"type":"linear"`) {
+		t.Fatalf("linear valid create: status=%d body=%s", st, rb)
+	}
+	if st, _ := atlasReq(t, ca, "POST", sources, `{"type":"svn","location":"x"}`); st != http.StatusBadRequest {
+		t.Fatalf("unknown type: want 400, got %d", st)
+	}
+}
+
 // TestAtlasCredReuse checks that one owner-scoped credential can be bound to many
 // sources across the owner's projects, but a cred owned by a different owner is
 // rejected.

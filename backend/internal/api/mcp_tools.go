@@ -395,7 +395,7 @@ func (s *Server) registerMCPTools(server *mcp.Server) {
 	}, s.mcpConfirmAttachmentUpload)
 
 	// ---- atlas (source-grounded, coverage-audited doc generation) ----
-	// atlas turns a project's sources (git repos / Jira projects) into generated,
+	// atlas turns a project's sources (git repos / Jira projects / Linear teams) into generated,
 	// coverage-audited docs published into the project's output space. Listing
 	// projects + reading a run's coverage is view-gated (owner + org members);
 	// triggering a run is management-gated (a run spends LLM budget and rewrites

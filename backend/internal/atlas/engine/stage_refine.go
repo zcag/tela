@@ -46,8 +46,8 @@ func (refineStage) Run(ctx context.Context, rc *RunContext) error {
 			return nil
 		}
 		user := refineUser(p.Title, p.Body, assembleContext(chunks))
-		if rc.Source != nil && rc.Source.Type == core.SourceJira {
-			user = refineUserJira(p.Title, p.Body, assembleContext(chunks))
+		if rc.Source != nil && rc.Source.Type.IsTracker() {
+			user = refineUserTracker(p.Title, p.Body, assembleContext(chunks))
 		}
 		improved, truncated, err := chatBody(ctx, rc, refineSystem, user, 0.3)
 		if err == nil && truncated {

@@ -15,6 +15,7 @@ import (
 //     is supported for now; a non-github or unparseable Location returns "".
 //   - jira: the issue's browse URL, derived from an `issues/<KEY>.md` path (no
 //     line anchor). A path that isn't an issue file returns "".
+//   - linear: <workspace URL>/issue/<ID> from the same `issues/<ID>.md` path.
 //
 // Returning "" signals the linkifier to leave the citation as plain text.
 func CiteURL(src core.Source, file string, l1, l2 int) string {
@@ -33,8 +34,15 @@ func CiteURL(src core.Source, file string, l1, l2 int) string {
 			u += fmt.Sprintf("-L%d", l2)
 		}
 		return u
+	case core.SourceLinear:
+		id, ok := trackerIssueKey(file)
+		base := strings.TrimRight(src.Location, "/")
+		if !ok || base == "" {
+			return ""
+		}
+		return base + "/issue/" + id
 	case core.SourceJira:
-		key, ok := jiraIssueKey(file)
+		key, ok := trackerIssueKey(file)
 		if !ok {
 			return ""
 		}
@@ -61,12 +69,12 @@ func githubOwnerRepo(loc string) (owner, repo string, ok bool) {
 	return m[1], m[2], true
 }
 
-// jiraIssueRe matches the `issues/<KEY>.md` path a Jira issue page is cited as.
-var jiraIssueRe = regexp.MustCompile(`(?:^|/)issues/([^/]+)\.md$`)
+// trackerIssueRe matches the `issues/<KEY>.md` path a tracker issue is cited as.
+var trackerIssueRe = regexp.MustCompile(`(?:^|/)issues/([^/]+)\.md$`)
 
-// jiraIssueKey returns the issue KEY from an `issues/<KEY>.md` citation path.
-func jiraIssueKey(file string) (key string, ok bool) {
-	m := jiraIssueRe.FindStringSubmatch(file)
+// trackerIssueKey returns the issue KEY from an `issues/<KEY>.md` citation path.
+func trackerIssueKey(file string) (key string, ok bool) {
+	m := trackerIssueRe.FindStringSubmatch(file)
 	if m == nil {
 		return "", false
 	}

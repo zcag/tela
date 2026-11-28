@@ -181,8 +181,8 @@ func draftNarrative(ctx context.Context, rc *RunContext, p *core.Page) (string, 
 	}
 	ctxStr := assembleContext(chunks)
 	user := draftUserCode(p.Title, p.Summary, ctxStr)
-	if rc.Source != nil && rc.Source.Type == core.SourceJira {
-		user = draftUserJira(p.Title, p.Summary, ctxStr)
+	if rc.Source != nil && rc.Source.Type.IsTracker() {
+		user = draftUserTracker(p.Title, p.Summary, ctxStr)
 	}
 	body, truncated, err := chatBody(ctx, rc, draftSystem, user, 0.3)
 	if err != nil {
@@ -211,20 +211,20 @@ func narrativeChunks(ctx context.Context, rc *RunContext, p *core.Page) ([]core.
 	if err != nil {
 		return nil, err
 	}
-	if rc.Source != nil && rc.Source.Type == core.SourceJira {
-		if sc, ok := buildJiraStateContext(rc); ok {
+	if rc.Source != nil && rc.Source.Type.IsTracker() {
+		if sc, ok := buildTrackerStateContext(rc); ok {
 			chunks = append([]core.Chunk{sc}, chunks...)
 		}
 	}
 	return chunks, nil
 }
 
-// buildJiraStateContext synthesizes status.md into one citeable context chunk
+// buildTrackerStateContext synthesizes status.md into one citeable context chunk
 // (Kind doc, cited to status.md) carrying the status counts, epic progress,
 // blocked set and recency. Prepended to retrieved context for Jira narrative
 // pages so the model grounds current-state claims with a real citation. Returns
 // ok=false when status.md is absent (older snapshots).
-func buildJiraStateContext(rc *RunContext) (core.Chunk, bool) {
+func buildTrackerStateContext(rc *RunContext) (core.Chunk, bool) {
 	data, err := os.ReadFile(filepath.Join(rc.Art.RepoDir, "status.md"))
 	if err != nil || len(strings.TrimSpace(string(data))) == 0 {
 		return core.Chunk{}, false
@@ -270,7 +270,7 @@ func renderReferenceBody(ctx context.Context, rc *RunContext, p *core.Page, emph
 	// would staple unrelated lines onto every item. The tracker path therefore
 	// keeps the retrieved-excerpt grounding it has always used; only the code
 	// path, where file:line is a real location, joins directly.
-	evidence := rc.Source == nil || rc.Source.Type != core.SourceJira
+	evidence := rc.Source == nil || !rc.Source.Type.IsTracker()
 	render := rc.spineRenderer(compact, evidence)
 	planned := (len(items) + perBatch - 1) / perBatch
 	if planned < 1 {
