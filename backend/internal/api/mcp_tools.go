@@ -288,7 +288,7 @@ func (s *Server) registerMCPTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "add_comment",
 		Title:       "Add comment",
-		Description: "Comment on a page (editor+). Omit parent_id for a ROOT comment: it needs an `anchor` pinning it to a passage. `exact` (the quoted passage) is enough when that text occurs once on the page; add `prefix`/`suffix` context only to disambiguate a passage that repeats. Pass parent_id to REPLY inside an existing thread (no anchor; replying to a reply is rejected) — that is how you answer a person's comment, rather than posting a second root beside theirs. ANCHOR TEXT IS THE PAGE'S PLAIN TEXT, NOT ITS MARKDOWN: inline markers are stripped (`**ship it**` is anchored as `ship it`), blocks are joined by single newlines, and prefix/suffix hold at most 32 characters of surrounding context. Quote the passage as a reader sees it, not as get_page returns it. Pass idempotency_key to make retries safe (a repeat returns the original comment instead of posting a duplicate). Write `@username` to mention a space member: they are notified, the same way a person's mention notifies them. Your comments show in the page's margin marked as from an agent, beside the people's threads. Use for feedback ON page content; to report problems with tela itself use submit_feedback.",
+		Description: "Comment on a page (editor+). Omit parent_id for a ROOT comment: it needs an `anchor` pinning it to a passage. `exact` (the quoted passage) is enough when that text occurs once on the page; add `prefix`/`suffix` context only to disambiguate a passage that repeats. Pass parent_id to REPLY inside an existing thread (no anchor; replying to a reply is rejected) — that is how you answer a person's comment, rather than posting a second root beside theirs. ANCHOR TEXT IS THE PAGE'S PLAIN TEXT, NOT ITS MARKDOWN: inline markers are stripped (`**ship it**` is anchored as `ship it`), blocks are joined by single newlines, and prefix/suffix hold at most 32 characters of surrounding context. Quote the passage as a reader sees it, not as get_page returns it. Pass idempotency_key to make retries safe (a repeat returns the original comment instead of posting a duplicate). To PROPOSE an edit rather than make it, anchor the passage and pass `suggestion` (its replacement): the person reviewing sees a diff and applies it with one click (or an agent with update_comment apply_suggestion). Pass page_level:true for a thread about the whole page. Write `@username` to mention a space member: they are notified, the same way a person's mention notifies them. Your comments show in the page's margin marked as from an agent, beside the people's threads. Use for feedback ON page content; to report problems with tela itself use submit_feedback.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: &no, DestructiveHint: &no, OpenWorldHint: &no},
 	}, s.mcpAddComment)
 
@@ -302,7 +302,7 @@ func (s *Server) registerMCPTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "update_comment",
 		Title:       "Update comment",
-		Description: "Edit or resolve an existing comment (editor+); pass exactly one of body / resolved. {resolved: true} closes a thread once you have acted on it, {resolved: false} reopens one — idempotent, so re-resolving an already-resolved comment succeeds instead of erroring. Resolve applies to ROOT comments only. {body: ...} rewrites the text and is author-only: it works on comments this key wrote, and is refused on a person's comment. To answer someone rather than close them out, use add_comment with parent_id.",
+		Description: "Edit or resolve an existing comment, or apply its suggested change (editor+); pass exactly one of body / resolved / apply_suggestion. {resolved: true} closes a thread once you have acted on it, {resolved: false} reopens one — idempotent, so re-resolving an already-resolved comment succeeds instead of erroring. Resolve applies to ROOT comments only. {body: ...} rewrites the text and is author-only: it works on comments this key wrote, and is refused on a person's comment. To answer someone rather than close them out, use add_comment with parent_id.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: &no, IdempotentHint: true, DestructiveHint: &no, OpenWorldHint: &no},
 	}, s.mcpUpdateComment)
 
@@ -1417,7 +1417,9 @@ type addCommentIn struct {
 	PageID         int64             `json:"page_id" jsonschema:"page to comment on"`
 	Anchor         *addCommentAnchor `json:"anchor,omitempty" jsonschema:"text-quote anchor locating the comment in the page's PLAIN TEXT (markdown markers stripped); required for a root comment, omit when replying"`
 	ParentID       *int64            `json:"parent_id,omitempty" jsonschema:"id of the root comment to reply to; omit to start a new thread"`
-	Body           string            `json:"body" jsonschema:"comment text (1-10000 chars)"`
+	Body           string            `json:"body" jsonschema:"comment text (1-10000 chars); may be empty when suggestion says it all"`
+	Suggestion     *string           `json:"suggestion,omitempty" jsonschema:"root only: replacement text for anchor.exact. The page is not changed; a person sees the change as a diff in the thread and applies it with one click"`
+	PageLevel      bool              `json:"page_level,omitempty" jsonschema:"start a thread about the page as a whole, with no anchor"`
 	IdempotencyKey string            `json:"idempotency_key,omitempty" jsonschema:"optional client-generated key; a retry with the same key returns the original result instead of posting a duplicate comment (safe retries after a dropped connection)"`
 }
 
@@ -1436,7 +1438,7 @@ func (s *Server) mcpAddComment(ctx context.Context, req *mcp.CallToolRequest, in
 		return mcpErr(ae), commentOut{}, nil
 	}
 	return mcpIdempotent(ctx, s.DB, u.ID, in.IdempotencyKey, "add_comment", func() (*mcp.CallToolResult, commentOut, error) {
-		cr := commentCreateRequest{Body: in.Body, ParentID: in.ParentID}
+		cr := commentCreateRequest{Body: in.Body, ParentID: in.ParentID, Suggestion: in.Suggestion, PageLevel: in.PageLevel}
 		if in.Anchor != nil {
 			cr.AnchorPrefix = &in.Anchor.Prefix
 			cr.AnchorExact = &in.Anchor.Exact
@@ -1483,6 +1485,8 @@ type updateCommentIn struct {
 	CommentID int64   `json:"comment_id" jsonschema:"id of the comment to update"`
 	Body      *string `json:"body,omitempty" jsonschema:"new comment text (author-only; refused on someone else's comment)"`
 	Resolved  *bool   `json:"resolved,omitempty" jsonschema:"true closes a root thread, false reopens it"`
+	// ApplySuggestion edits the page: the anchored passage becomes the suggestion.
+	ApplySuggestion bool `json:"apply_suggestion,omitempty" jsonschema:"apply this root comment's suggested change to the page (replaces the quoted passage, resolves the thread). Refused if the passage was edited since or occurs more than once"`
 }
 
 func (s *Server) mcpUpdateComment(ctx context.Context, req *mcp.CallToolRequest, in updateCommentIn) (*mcp.CallToolResult, commentOut, error) {
@@ -1492,6 +1496,16 @@ func (s *Server) mcpUpdateComment(ctx context.Context, req *mcp.CallToolRequest,
 	}
 	if ae := mcpRequireWrite(k); ae != nil {
 		return mcpErr(ae), commentOut{}, nil
+	}
+	if in.ApplySuggestion {
+		if in.Body != nil || in.Resolved != nil {
+			return mcpErr(&apiErr{Status: 400, Code: "bad_request", Message: "apply_suggestion goes alone, without body or resolved"}), commentOut{}, nil
+		}
+		c, _, ae := s.applySuggestionCore(ctx, u, k, in.CommentID)
+		if ae != nil {
+			return mcpErr(ae), commentOut{}, nil
+		}
+		return nil, commentOut{Comment: c}, nil
 	}
 	c, ae := s.patchCommentCore(ctx, u, k, in.CommentID, commentPatchRequest{Body: in.Body, Resolved: in.Resolved})
 	// Resolving something already in the requested state is a 409 for the UI,

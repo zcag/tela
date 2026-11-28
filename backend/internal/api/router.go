@@ -220,6 +220,8 @@ func registerRoutes(srv *Server, mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/pages/{id}/comments", srv.CreateComment)
 	mux.HandleFunc("PATCH /api/comments/{id}", srv.PatchComment)
 	mux.HandleFunc("DELETE /api/comments/{id}", srv.DeleteComment)
+	mux.HandleFunc("POST /api/comments/{id}/reactions", srv.ToggleCommentReaction)
+	mux.HandleFunc("POST /api/comments/{id}/apply", srv.ApplyCommentSuggestion)
 
 	mux.HandleFunc("POST /api/pages/{id}/polls/{pollId}/vote", srv.VotePoll)
 	mux.HandleFunc("POST /api/users/resolve", srv.ResolveUsers)

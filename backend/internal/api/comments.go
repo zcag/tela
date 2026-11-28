@@ -53,6 +53,11 @@ type commentCreateRequest struct {
 	AnchorPrefix *string `json:"anchor_prefix"`
 	AnchorExact  *string `json:"anchor_exact"`
 	AnchorSuffix *string `json:"anchor_suffix"`
+	// Suggestion proposes replacement text for the anchored passage (roots
+	// only). With one, the body may be empty: the change says it all.
+	Suggestion *string `json:"suggestion"`
+	// PageLevel starts a thread about the page as a whole, with no anchor.
+	PageLevel bool `json:"page_level"`
 }
 
 // commentPatchRequest is mutually exclusive: exactly one of Body / Resolved
@@ -212,6 +217,9 @@ func (s *Server) listPageComments(ctx context.Context, u *auth.User, k *auth.API
 	}
 	if err := rows.Err(); err != nil {
 		return nil, "", &apiErr{http.StatusInternalServerError, "internal", "iterate comments failed"}
+	}
+	if err := s.attachReactions(ctx, pageID, all); err != nil {
+		return nil, "", &apiErr{http.StatusInternalServerError, "internal", "load reactions failed"}
 	}
 
 	// Bucket replies onto their root. Replies whose root was soft-deleted fall
@@ -414,11 +422,15 @@ func (s *Server) CreateComment(w http.ResponseWriter, r *http.Request) {
 // Editor+ on the page's space required. The MCP tool only creates roots.
 func (s *Server) createCommentCore(ctx context.Context, u *auth.User, k *auth.APIKey, pageID int64, req commentCreateRequest) (models.Comment, *apiErr) {
 	body := strings.TrimSpace(req.Body)
-	if body == "" {
+	hasSuggestion := req.Suggestion != nil
+	if body == "" && !hasSuggestion {
 		return models.Comment{}, &apiErr{http.StatusBadRequest, "bad_request", "body is required"}
 	}
-	if len(body) > maxCommentBodyLen {
+	if len(body) > maxCommentBodyLen || (hasSuggestion && len(*req.Suggestion) > maxCommentBodyLen) {
 		return models.Comment{}, &apiErr{http.StatusBadRequest, "bad_request", "body exceeds 10000 characters"}
+	}
+	if hasSuggestion && (req.ParentID != nil || req.PageLevel) {
+		return models.Comment{}, &apiErr{http.StatusBadRequest, "bad_request", "a suggestion belongs on a root comment anchored to the passage it replaces"}
 	}
 
 	tx, err := s.DB.BeginTx(ctx, nil)
@@ -479,6 +491,10 @@ func (s *Server) createCommentCore(ctx context.Context, u *auth.User, k *auth.AP
 		if parentParentID.Valid {
 			return models.Comment{}, &apiErr{http.StatusBadRequest, "comment_reply_to_reply", "replies must target a root comment"}
 		}
+	} else if req.PageLevel {
+		if req.AnchorExact != nil && *req.AnchorExact != "" {
+			return models.Comment{}, &apiErr{http.StatusBadRequest, "bad_request", "a page-level comment has no anchor"}
+		}
 	} else {
 		if !anchorTriplePopulated(req.AnchorPrefix, req.AnchorExact, req.AnchorSuffix) {
 			return models.Comment{}, &apiErr{http.StatusBadRequest, "comment_no_anchor", "root comments require anchor_prefix, anchor_exact, anchor_suffix"}
@@ -502,9 +518,9 @@ func (s *Server) createCommentCore(ctx context.Context, u *auth.User, k *auth.AP
 		INSERT INTO comments
 		  (page_id, parent_id, author_id, body,
 		   anchor_prefix, anchor_exact, anchor_suffix,
-		   resolved, created_at, updated_at, via)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, 0, tela_now(), tela_now(), $8) RETURNING id`,
-		pageID, parentArg, u.ID, body, anchorPrefix, anchorExact, anchorSuffix, via).Scan(&id)
+		   resolved, created_at, updated_at, via, suggestion)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 0, tela_now(), tela_now(), $8, $9) RETURNING id`,
+		pageID, parentArg, u.ID, body, anchorPrefix, anchorExact, anchorSuffix, via, req.Suggestion).Scan(&id)
 	if err != nil {
 		return models.Comment{}, &apiErr{http.StatusInternalServerError, "internal", "create comment failed"}
 	}
@@ -763,12 +779,14 @@ const commentSelectColumns = `
 	SELECT c.id, c.page_id, c.parent_id, c.author_id, author.username,
 	       author.display_name, COALESCE(c.via, ''), c.body, c.anchor_prefix, c.anchor_exact, c.anchor_suffix,
 	       c.resolved, c.resolved_at, c.resolved_by, resolver.username,
-	       c.created_at, c.updated_at`
+	       c.created_at, c.updated_at,
+	       c.suggestion, c.suggestion_applied_at, applier.username`
 
 const commentSelectFrom = `
 	  FROM comments c
 	  JOIN users author ON author.id = c.author_id
-	  LEFT JOIN users resolver ON resolver.id = c.resolved_by`
+	  LEFT JOIN users resolver ON resolver.id = c.resolved_by
+	  LEFT JOIN users applier ON applier.id = c.suggestion_applied_by`
 
 func selectCommentByIDTx(ctx context.Context, tx *sql.Tx, id int64) (models.Comment, error) {
 	row := tx.QueryRowContext(ctx, commentSelectColumns+commentSelectFrom+`
@@ -807,6 +825,7 @@ func scanCommentInto(r rowScanner) (models.Comment, error) {
 		&c.AuthorLabel, &c.Via, &c.Body, &anchorPrefix, &anchorExact, &anchorSuffix,
 		&resolvedInt, &resolvedAt, &resolvedBy, &resolverName,
 		&c.CreatedAt, &c.UpdatedAt,
+		&c.Suggestion, &c.SuggestionAppliedAt, &c.SuggestionAppliedBy,
 	); err != nil {
 		return c, err
 	}
