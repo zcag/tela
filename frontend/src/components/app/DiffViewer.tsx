@@ -1,20 +1,20 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { Change } from 'diff'
+import { useMemo, useState, type ReactNode } from 'react'
+import { ChevronsUpDown } from 'lucide-react'
+import {
+  blockStats,
+  diffBlocks,
+  diffSourceLines,
+  foldUnchanged,
+  type BlockEntry,
+  type Folded,
+  type LineEntry,
+  type WordPart,
+} from '../../lib/diff/block-diff'
+import { MarkdownView } from '../view/MarkdownView'
 import { ToggleGroup, ToggleGroupItem } from '../ui/toggle'
-import { Card, CardBody, CardHeader, CardTitle, CardDescription } from '../ui/card'
 import { cn } from '../../lib/utils'
 
-// jsdiff (~10 KB raw / ~4 KB gz) is only used inside this component. We
-// dynamic-import it so the page-history chunk grows and the main bundle
-// shrinks. The browser caches the chunk after first load, so subsequent
-// diffs paint without the skeleton flash.
-type DiffLinesFn = (
-  oldStr: string,
-  newStr: string,
-  options: { newlineIsToken: boolean },
-) => Change[]
-
-export type DiffMode = 'split' | 'inline'
+export type DiffMode = 'rendered' | 'unified' | 'split'
 
 export interface DiffViewerProps {
   oldBody: string
@@ -22,428 +22,303 @@ export interface DiffViewerProps {
   oldLabel?: string
   newLabel?: string
   defaultMode?: DiffMode
+  pageId?: number
 }
 
-type RowKind = 'unchanged' | 'added' | 'removed' | 'empty'
-
-interface DiffRow {
-  kind: RowKind
-  text: string
-  // 1-based line numbers in the original ('left') / new ('right') texts.
-  // `null` when the row is a placeholder filler or when the line doesn't
-  // exist on that side (added rows have no left lineNo; removed have no right).
-  leftLineNo: number | null
-  rightLineNo: number | null
-}
-
-interface BuiltDiff {
-  splitRows: { left: DiffRow; right: DiffRow }[]
-  inlineRows: DiffRow[]
-  hasChanges: boolean
-}
-
-const EMPTY_ROW: DiffRow = {
-  kind: 'empty',
-  text: '',
-  leftLineNo: null,
-  rightLineNo: null,
-}
-
-// jsdiff Change.value usually ends with a trailing '\n'. Splitting on '\n'
-// then leaves an empty trailing element we don't want as a row. If the
-// final chunk of the source has no trailing newline, the last entry is the
-// last real line and we keep it.
-function splitToLines(value: string): string[] {
-  if (value === '') return []
-  const lines = value.split('\n')
-  if (lines[lines.length - 1] === '') lines.pop()
-  return lines
-}
-
-function buildDiff(
-  diffLines: DiffLinesFn,
-  oldBody: string,
-  newBody: string,
-): BuiltDiff {
-  const parts: Change[] = diffLines(oldBody, newBody, { newlineIsToken: false })
-  let leftLine = 1
-  let rightLine = 1
-  const splitRows: { left: DiffRow; right: DiffRow }[] = []
-  const inlineRows: DiffRow[] = []
-  let hasChanges = false
-
-  for (const part of parts) {
-    const lines = splitToLines(part.value)
-    if (part.added) {
-      hasChanges = true
-      for (const text of lines) {
-        const row: DiffRow = {
-          kind: 'added',
-          text,
-          leftLineNo: null,
-          rightLineNo: rightLine,
-        }
-        splitRows.push({ left: EMPTY_ROW, right: row })
-        inlineRows.push(row)
-        rightLine++
-      }
-    } else if (part.removed) {
-      hasChanges = true
-      for (const text of lines) {
-        const row: DiffRow = {
-          kind: 'removed',
-          text,
-          leftLineNo: leftLine,
-          rightLineNo: null,
-        }
-        splitRows.push({ left: row, right: EMPTY_ROW })
-        inlineRows.push(row)
-        leftLine++
-      }
-    } else {
-      for (const text of lines) {
-        const row: DiffRow = {
-          kind: 'unchanged',
-          text,
-          leftLineNo: leftLine,
-          rightLineNo: rightLine,
-        }
-        splitRows.push({ left: row, right: row })
-        inlineRows.push(row)
-        leftLine++
-        rightLine++
-      }
-    }
-  }
-  return { splitRows, inlineRows, hasChanges }
-}
-
-const rowKindClasses: Record<RowKind, string> = {
-  unchanged: 'bg-transparent text-[var(--text-primary)]',
-  added: 'bg-[var(--diff-add-bg)] text-[var(--diff-add-fg)]',
-  removed: 'bg-[var(--diff-del-bg)] text-[var(--diff-del-fg)]',
-  empty: 'bg-[var(--surface-2)] text-[var(--text-muted)]',
-}
-
-const gutterKindClasses: Record<RowKind, string> = {
-  unchanged: 'bg-[var(--diff-gutter-bg)] text-[var(--diff-gutter-fg)]',
-  added: 'bg-[var(--diff-add-bg)] text-[var(--diff-add-fg)]',
-  removed: 'bg-[var(--diff-del-bg)] text-[var(--diff-del-fg)]',
-  empty: 'bg-[var(--diff-gutter-bg)] text-[var(--diff-gutter-fg)]',
-}
-
-function inlineMarker(kind: RowKind): string {
-  if (kind === 'added') return '+'
-  if (kind === 'removed') return '-'
-  return ' '
-}
+const BLOCK_CONTEXT = 1
+const LINE_CONTEXT = 3
 
 export function DiffViewer({
   oldBody,
   newBody,
   oldLabel = 'Old',
   newLabel = 'New',
-  defaultMode = 'split',
+  defaultMode = 'rendered',
+  pageId,
 }: DiffViewerProps) {
   const [mode, setMode] = useState<DiffMode>(defaultMode)
-  const [diffLines, setDiffLines] = useState<DiffLinesFn | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    void import('diff').then((mod) => {
-      if (cancelled) return
-      // setState treats function values as updater fns, so wrap in `() => fn`
-      // to store the function itself rather than invoking it as an updater.
-      setDiffLines(() => mod.diffLines)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  const built = useMemo(
-    () => (diffLines ? buildDiff(diffLines, oldBody, newBody) : null),
-    [diffLines, oldBody, newBody],
+  const blocks = useMemo(() => diffBlocks(oldBody, newBody), [oldBody, newBody])
+  const stats = useMemo(() => blockStats(blocks), [blocks])
+  const lines = useMemo(
+    () => (mode === 'rendered' ? null : diffSourceLines(oldBody, newBody)),
+    [mode, oldBody, newBody],
   )
 
-  if (!built) return <DiffLoadingSkeleton />
-
-  if (!built.hasChanges) {
+  if (stats.blocksChanged === 0) {
     return (
-      <Card className="self-start">
-        <CardHeader>
-          <CardTitle>No changes</CardTitle>
-          <CardDescription>
-            No changes between this revision and the current page.
-          </CardDescription>
-        </CardHeader>
-        <CardBody />
-      </Card>
+      <p className="m-0 py-[var(--space-4)] text-[length:var(--text-sm)] text-[var(--text-muted)] font-[family-name:var(--font-sans)]">
+        No text changes between {oldLabel} and {newLabel}.
+      </p>
     )
   }
 
   return (
-    <div
-      className={cn(
-        'flex flex-col gap-[var(--space-3)] min-h-0',
-        'text-[length:var(--text-sm)] font-[family-name:var(--font-mono)]',
-      )}
-    >
-      <DiffToolbar
-        mode={mode}
-        onChangeMode={setMode}
-        oldLabel={oldLabel}
-        newLabel={newLabel}
-      />
+    <div className="flex flex-col gap-[var(--space-3)] min-w-0">
+      <div className="flex items-center justify-between gap-[var(--space-3)] flex-wrap font-[family-name:var(--font-sans)]">
+        <ToggleGroup
+          type="single"
+          value={mode}
+          onValueChange={(next) => {
+            if (next === 'rendered' || next === 'unified' || next === 'split') setMode(next)
+          }}
+          aria-label="Diff layout"
+        >
+          <ToggleGroupItem value="rendered" size="sm">
+            Rendered
+          </ToggleGroupItem>
+          <ToggleGroupItem value="unified" size="sm">
+            Markdown
+          </ToggleGroupItem>
+          <ToggleGroupItem value="split" size="sm" className="max-md:hidden">
+            Side by side
+          </ToggleGroupItem>
+        </ToggleGroup>
+        <DiffStatsLine
+          added={stats.wordsAdded}
+          removed={stats.wordsRemoved}
+          blocks={stats.blocksChanged}
+        />
+      </div>
       <div
         className={cn(
-          'border border-[var(--border-subtle)]',
-          'rounded-[var(--radius-md)]',
-          'bg-[var(--surface-1)]',
-          'overflow-auto max-h-[70vh]',
+          'border border-[var(--border-subtle)] rounded-[var(--radius-md)]',
+          'bg-[var(--surface-1)] overflow-hidden',
         )}
       >
-        {mode === 'split' ? (
-          <SplitView rows={built.splitRows} oldLabel={oldLabel} newLabel={newLabel} />
+        {mode === 'rendered' ? (
+          <RenderedDiff entries={blocks} pageId={pageId} />
+        ) : mode === 'unified' ? (
+          <UnifiedDiff entries={lines ?? []} />
         ) : (
-          <InlineView rows={built.inlineRows} />
+          <SplitDiff entries={lines ?? []} oldLabel={oldLabel} newLabel={newLabel} />
         )}
       </div>
     </div>
   )
 }
 
-interface DiffToolbarProps {
-  mode: DiffMode
-  onChangeMode: (next: DiffMode) => void
-  oldLabel: string
-  newLabel: string
+function DiffStatsLine({ added, removed, blocks }: { added: number; removed: number; blocks: number }) {
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
+  return (
+    <p className="m-0 flex items-center gap-[var(--space-3)] text-[length:var(--text-xs)] text-[var(--text-muted)]">
+      <span className="text-[var(--diff-add-fg)] font-medium">+{plural(added, 'word')}</span>
+      <span className="text-[var(--diff-del-fg)] font-medium">-{plural(removed, 'word')}</span>
+      <span>in {plural(blocks, 'block')}</span>
+    </p>
+  )
 }
 
-function DiffToolbar({ mode, onChangeMode, oldLabel, newLabel }: DiffToolbarProps) {
+function useFolds() {
+  const [open, setOpen] = useState<Set<number>>(() => new Set())
+  return {
+    isOpen: (i: number) => open.has(i),
+    expand: (i: number) => setOpen((prev) => new Set(prev).add(i)),
+  }
+}
+
+function FoldButton({ count, noun, onClick }: { count: number; noun: string; onClick: () => void }) {
   return (
-    <div
+    <button
+      type="button"
+      onClick={onClick}
       className={cn(
-        'flex items-center justify-between gap-[var(--space-3)] flex-wrap',
-        'font-[family-name:var(--font-sans)]',
+        'w-full flex items-center justify-center gap-[var(--space-2)]',
+        'py-[var(--space-1)] border-y border-[var(--border-subtle)]',
+        'bg-[var(--surface-2)] text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+        'text-[length:var(--text-xs)] font-[family-name:var(--font-sans)] cursor-pointer',
       )}
     >
-      <ToggleGroup
-        type="single"
-        value={mode}
-        onValueChange={(next) => {
-          if (next === 'split' || next === 'inline') onChangeMode(next)
-        }}
-        aria-label="Diff layout"
-      >
-        <ToggleGroupItem value="split" size="sm" aria-label="Side-by-side">
-          Split
-        </ToggleGroupItem>
-        <ToggleGroupItem value="inline" size="sm" aria-label="Inline">
-          Inline
-        </ToggleGroupItem>
-      </ToggleGroup>
-      <p className="m-0 text-[length:var(--text-xs)] text-[var(--text-muted)] truncate">
-        <span>{oldLabel}</span>
-        <span aria-hidden className="mx-[var(--space-2)]">
-          →
-        </span>
-        <span>{newLabel}</span>
-      </p>
-    </div>
+      <ChevronsUpDown width={12} height={12} />
+      {count} unchanged {noun}
+      {count === 1 ? '' : 's'}
+    </button>
   )
 }
 
-interface SplitViewProps {
-  rows: { left: DiffRow; right: DiffRow }[]
-  oldLabel: string
-  newLabel: string
+function renderFolded<T>(
+  items: (T | Folded<T>)[],
+  folds: ReturnType<typeof useFolds>,
+  noun: string,
+  render: (item: T, key: string) => ReactNode,
+): ReactNode[] {
+  const out: ReactNode[] = []
+  items.forEach((item, i) => {
+    const f = item as Folded<T>
+    if (f.kind === 'fold' && Array.isArray(f.items)) {
+      if (folds.isOpen(i)) f.items.forEach((inner, j) => out.push(render(inner, `${i}.${j}`)))
+      else
+        out.push(
+          <FoldButton key={i} count={f.items.length} noun={noun} onClick={() => folds.expand(i)} />,
+        )
+    } else out.push(render(item as T, String(i)))
+  })
+  return out
 }
 
-function SplitView({ rows, oldLabel, newLabel }: SplitViewProps) {
-  return (
-    <div
-      className="grid grid-cols-2"
-      role="table"
-      aria-label="Side-by-side diff"
-    >
-      <PaneHeader label={oldLabel} side="left" />
-      <PaneHeader label={newLabel} side="right" />
-      {rows.map((row, idx) => (
-        <SplitRow
-          key={idx}
-          left={row.left}
-          right={row.right}
-          isLast={idx === rows.length - 1}
-        />
-      ))}
-    </div>
-  )
-}
-
-function PaneHeader({ label, side }: { label: string; side: 'left' | 'right' }) {
-  return (
-    <div
-      className={cn(
-        'sticky top-0 z-[1]',
-        'bg-[var(--surface-2)] text-[var(--text-muted)]',
-        'border-b border-[var(--border-subtle)]',
-        side === 'left' && 'border-r',
-        'px-[var(--space-3)] py-[var(--space-2)]',
-        'text-[length:var(--text-xs)] font-[family-name:var(--font-sans)]',
-        'truncate',
-      )}
-    >
-      {label}
-    </div>
-  )
-}
-
-interface SplitRowProps {
-  left: DiffRow
-  right: DiffRow
-  isLast: boolean
-}
-
-function SplitRow({ left, right, isLast }: SplitRowProps) {
+function Words({ parts, show }: { parts: WordPart[]; show: 'both' | 'old' | 'new' }) {
   return (
     <>
-      <DiffCell
-        row={left}
-        lineNoSide="left"
-        borderRight
-        borderBottom={!isLast}
-      />
-      <DiffCell row={right} lineNoSide="right" borderBottom={!isLast} />
+      {parts.map((w, i) => {
+        if (w.kind === 'same') return <span key={i}>{w.text}</span>
+        if (w.kind === 'removed' && show !== 'new')
+          return (
+            <del key={i} className="tela-diff-del">
+              {w.text}
+            </del>
+          )
+        if (w.kind === 'added' && show !== 'old')
+          return (
+            <ins key={i} className="tela-diff-ins">
+              {w.text}
+            </ins>
+          )
+        return null
+      })}
     </>
   )
 }
 
-interface DiffCellProps {
-  row: DiffRow
-  lineNoSide: 'left' | 'right'
-  borderRight?: boolean
-  borderBottom?: boolean
+const blockBar: Record<BlockEntry['kind'], string> = {
+  same: 'border-l-transparent',
+  added: 'border-l-[var(--diff-add-fg)] bg-[color-mix(in_srgb,var(--diff-add-bg)_55%,transparent)]',
+  removed: 'border-l-[var(--diff-del-fg)] bg-[color-mix(in_srgb,var(--diff-del-bg)_55%,transparent)]',
+  changed: 'border-l-[var(--accent)]',
 }
 
-function DiffCell({ row, lineNoSide, borderRight, borderBottom }: DiffCellProps) {
-  const lineNo = lineNoSide === 'left' ? row.leftLineNo : row.rightLineNo
+function RenderedDiff({ entries, pageId }: { entries: BlockEntry[]; pageId?: number }) {
+  const folds = useFolds()
+  const items = useMemo(() => foldUnchanged(entries, BLOCK_CONTEXT), [entries])
   return (
-    <div
-      className={cn(
-        'flex items-stretch min-w-0',
-        borderRight && 'border-r border-[var(--border-subtle)]',
-        borderBottom && 'border-b border-[var(--border-subtle)]',
-        rowKindClasses[row.kind],
-      )}
-      role="row"
-    >
-      <span
-        aria-hidden
-        className={cn(
-          'shrink-0 select-none text-right',
-          'min-w-[var(--space-7)] px-[var(--space-2)]',
-          'leading-[var(--leading-relaxed)]',
-          'border-r border-[var(--border-subtle)]',
-          gutterKindClasses[row.kind],
-        )}
-      >
-        {lineNo ?? ''}
-      </span>
-      <pre
-        className={cn(
-          'flex-1 min-w-0 m-0',
-          'px-[var(--space-3)]',
-          'leading-[var(--leading-relaxed)]',
-          'whitespace-pre-wrap break-words',
-        )}
-      >
-        <code>{row.kind === 'empty' ? ' ' : row.text || ' '}</code>
-      </pre>
-    </div>
-  )
-}
-
-function InlineView({ rows }: { rows: DiffRow[] }) {
-  return (
-    <div role="table" aria-label="Inline diff">
-      {rows.map((row, idx) => (
-        <InlineRow key={idx} row={row} isLast={idx === rows.length - 1} />
+    <div className="flex flex-col py-[var(--space-2)]" aria-label="Rendered diff">
+      {renderFolded(items, folds, 'block', (e, key) => (
+        <div
+          key={key}
+          data-diff-kind={e.kind}
+          className={cn(
+            'relative border-l-[length:var(--space-1)] px-[var(--space-5)] py-[var(--space-1)]',
+            blockBar[e.kind],
+            e.kind === 'same' && 'opacity-60',
+          )}
+        >
+          {e.kind === 'changed' ? (
+            <p className="m-0 py-[var(--space-2)] whitespace-pre-wrap break-words text-[length:var(--text-base)] leading-[var(--leading-relaxed)] text-[var(--text-primary)] font-[family-name:var(--font-sans)]">
+              <Words parts={e.words} show="both" />
+            </p>
+          ) : (
+            <div className={cn(e.kind === 'removed' && 'tela-diff-removed-block')}>
+              <MarkdownView body={e.text} pageId={pageId} wikilinkUnresolved="plain" />
+            </div>
+          )}
+        </div>
       ))}
     </div>
   )
 }
 
-// One-time-per-session placeholder while the dynamic-imported `diff` module
-// resolves. Mirrors the inline-skeleton pattern used by DiffPaneSkeleton in
-// PageHistoryView (tokens only, no hex / raw px) — there's no shared
-// Skeleton primitive in components/ui/ today.
-function DiffLoadingSkeleton() {
+const lineTone: Record<LineEntry['kind'], string> = {
+  same: '',
+  added: 'bg-[var(--diff-add-bg)] text-[var(--diff-add-fg)]',
+  removed: 'bg-[var(--diff-del-bg)] text-[var(--diff-del-fg)]',
+}
+
+function Gutter({ children }: { children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-[var(--space-2)]" aria-hidden>
-      <div className="h-[var(--space-6)] w-1/3 rounded-[var(--radius-sm)] bg-[var(--surface-3)]" />
-      <div className="h-[var(--space-7)] rounded-[var(--radius-sm)] bg-[var(--surface-3)]" />
-      <div className="h-[var(--space-7)] rounded-[var(--radius-sm)] bg-[var(--surface-3)]" />
-      <div className="h-[var(--space-7)] rounded-[var(--radius-sm)] bg-[var(--surface-3)]" />
+    <span
+      aria-hidden
+      className="shrink-0 select-none text-right min-w-[var(--space-7)] px-[var(--space-2)] text-[var(--diff-gutter-fg)] opacity-80"
+    >
+      {children}
+    </span>
+  )
+}
+
+function LineText({ e }: { e: LineEntry }) {
+  return (
+    <pre className="flex-1 min-w-0 m-0 px-[var(--space-2)] whitespace-pre-wrap break-words">
+      <code>
+        {e.kind !== 'same' && e.words ? (
+          <Words parts={e.words} show={e.kind === 'added' ? 'new' : 'old'} />
+        ) : (
+          e.text || ' '
+        )}
+      </code>
+    </pre>
+  )
+}
+
+const MONO = 'text-[length:var(--text-sm)] font-[family-name:var(--font-mono)] leading-[var(--leading-relaxed)]'
+
+function UnifiedDiff({ entries }: { entries: LineEntry[] }) {
+  const folds = useFolds()
+  const items = useMemo(() => foldUnchanged(entries, LINE_CONTEXT), [entries])
+  return (
+    <div className={cn('overflow-x-auto', MONO)} aria-label="Markdown diff">
+      {renderFolded(items, folds, 'line', (e, key) => (
+        <div key={key} className={cn('flex items-stretch min-w-0', lineTone[e.kind])}>
+          <Gutter>{e.kind !== 'added' ? e.oldNo : ''}</Gutter>
+          <Gutter>{e.kind !== 'removed' ? e.newNo : ''}</Gutter>
+          <span aria-hidden className="shrink-0 w-[var(--space-4)] select-none text-center">
+            {e.kind === 'added' ? '+' : e.kind === 'removed' ? '-' : ''}
+          </span>
+          <LineText e={e} />
+        </div>
+      ))}
     </div>
   )
 }
 
-function InlineRow({ row, isLast }: { row: DiffRow; isLast: boolean }) {
+type SplitRow = { kind: 'same' | 'change'; left: LineEntry | null; right: LineEntry | null }
+
+function toSplitRows(entries: LineEntry[]): SplitRow[] {
+  const rows: SplitRow[] = []
+  let i = 0
+  while (i < entries.length) {
+    const e = entries[i]
+    if (e.kind === 'same') {
+      rows.push({ kind: 'same', left: e, right: e })
+      i++
+      continue
+    }
+    const removed: LineEntry[] = []
+    const added: LineEntry[] = []
+    while (i < entries.length && entries[i].kind !== 'same') {
+      const x = entries[i++]
+      if (x.kind === 'removed') removed.push(x)
+      else added.push(x)
+    }
+    for (let k = 0; k < Math.max(removed.length, added.length); k++)
+      rows.push({ kind: 'change', left: removed[k] ?? null, right: added[k] ?? null })
+  }
+  return rows
+}
+
+function SplitCell({ e, side }: { e: LineEntry | null; side: 'left' | 'right' }) {
+  if (!e) return <div className="bg-[var(--surface-2)] min-w-0" />
+  const no = e.kind === 'same' ? (side === 'left' ? e.oldNo : e.newNo) : e.kind === 'added' ? e.newNo : e.oldNo
   return (
-    <div
-      role="row"
-      className={cn(
-        'flex items-stretch min-w-0',
-        rowKindClasses[row.kind],
-        !isLast && 'border-b border-[var(--border-subtle)]',
-      )}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          'shrink-0 select-none text-right',
-          'min-w-[var(--space-7)] px-[var(--space-2)]',
-          'leading-[var(--leading-relaxed)]',
-          'border-r border-[var(--border-subtle)]',
-          gutterKindClasses[row.kind],
-        )}
-      >
-        {row.leftLineNo ?? ''}
-      </span>
-      <span
-        aria-hidden
-        className={cn(
-          'shrink-0 select-none text-right',
-          'min-w-[var(--space-7)] px-[var(--space-2)]',
-          'leading-[var(--leading-relaxed)]',
-          'border-r border-[var(--border-subtle)]',
-          gutterKindClasses[row.kind],
-        )}
-      >
-        {row.rightLineNo ?? ''}
-      </span>
-      <span
-        aria-hidden
-        className={cn(
-          'shrink-0 select-none text-center w-[var(--space-5)]',
-          'leading-[var(--leading-relaxed)]',
-          gutterKindClasses[row.kind],
-          'border-r border-[var(--border-subtle)]',
-        )}
-      >
-        {inlineMarker(row.kind)}
-      </span>
-      <pre
-        className={cn(
-          'flex-1 min-w-0 m-0',
-          'px-[var(--space-3)]',
-          'leading-[var(--leading-relaxed)]',
-          'whitespace-pre-wrap break-words',
-        )}
-      >
-        <code>{row.text || ' '}</code>
-      </pre>
+    <div className={cn('flex items-stretch min-w-0', lineTone[e.kind])}>
+      <Gutter>{no}</Gutter>
+      <LineText e={e} />
+    </div>
+  )
+}
+
+function SplitDiff({ entries, oldLabel, newLabel }: { entries: LineEntry[]; oldLabel: string; newLabel: string }) {
+  const folds = useFolds()
+  const items = useMemo(() => foldUnchanged(toSplitRows(entries), LINE_CONTEXT), [entries])
+  const header = 'sticky top-0 px-[var(--space-3)] py-[var(--space-2)] bg-[var(--surface-2)] text-[var(--text-muted)] text-[length:var(--text-xs)] font-[family-name:var(--font-sans)] border-b border-[var(--border-subtle)] truncate'
+  return (
+    <div className={MONO} aria-label="Side-by-side diff">
+      <div className="grid grid-cols-2 divide-x divide-[var(--border-subtle)]">
+        <div className={header}>{oldLabel}</div>
+        <div className={header}>{newLabel}</div>
+      </div>
+      {renderFolded(items, folds, 'line', (r, key) => (
+        <div key={key} className="grid grid-cols-2 divide-x divide-[var(--border-subtle)]">
+          <SplitCell e={r.left} side="left" />
+          <SplitCell e={r.right} side="right" />
+        </div>
+      ))}
     </div>
   )
 }

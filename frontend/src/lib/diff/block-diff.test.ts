@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest'
+import {
+  blockStats,
+  diffBlocks,
+  diffSourceLines,
+  foldUnchanged,
+  splitBlocks,
+} from './block-diff'
+
+describe('splitBlocks', () => {
+  it('splits on blank lines but keeps a fence whole', () => {
+    expect(splitBlocks('# T\n\npara one\nstill one\n\n```\na\n\nb\n```\n\nend\n')).toEqual([
+      '# T',
+      'para one\nstill one',
+      '```\na\n\nb\n```',
+      'end',
+    ])
+  })
+})
+
+describe('diffBlocks', () => {
+  it('turns a one-word edit into a changed block with a word diff', () => {
+    const old = '# Title\n\nThe deploy runs on Fridays after lunch.\n\nKeep this.\n'
+    const neu = '# Title\n\nThe deploy runs on Mondays after lunch.\n\nKeep this.\n'
+    const d = diffBlocks(old, neu)
+    expect(d.map((e) => e.kind)).toEqual(['same', 'changed', 'same'])
+    const changed = d[1]
+    if (changed.kind !== 'changed') throw new Error('expected changed')
+    expect(changed.words.filter((w) => w.kind !== 'same').map((w) => w.text)).toEqual([
+      'Fridays',
+      'Mondays',
+    ])
+    expect(blockStats(d)).toEqual({ wordsAdded: 1, wordsRemoved: 1, blocksChanged: 1 })
+  })
+
+  it('keeps an unrelated replacement as a removal plus an addition', () => {
+    const d = diffBlocks('alpha beta gamma delta\n', 'completely different words here\n')
+    expect(d.map((e) => e.kind)).toEqual(['removed', 'added'])
+  })
+
+  it('reports inserted blocks as added', () => {
+    const d = diffBlocks('a\n\nc\n', 'a\n\nb\n\nc\n')
+    expect(d.map((e) => e.kind)).toEqual(['same', 'added', 'same'])
+  })
+})
+
+describe('diffSourceLines', () => {
+  it('numbers lines and word-highlights a paired edit', () => {
+    const d = diffSourceLines('x\nhello world\ny\n', 'x\nhello there world\ny\n')
+    expect(d.map((e) => e.kind)).toEqual(['same', 'removed', 'added', 'same'])
+    const add = d[2]
+    if (add.kind !== 'added') throw new Error('expected added')
+    expect(add.newNo).toBe(2)
+    expect(add.words?.some((w) => w.kind === 'added' && w.text.includes('there'))).toBe(true)
+  })
+})
+
+describe('foldUnchanged', () => {
+  const same = (n: number) => Array.from({ length: n }, () => ({ kind: 'same' }))
+  it('folds the middle of a long unchanged run, keeping context next to changes', () => {
+    const items = [...same(10), { kind: 'added' }, ...same(10)]
+    const out = foldUnchanged(items, 2)
+    expect(out.map((x) => x.kind)).toEqual(['fold', 'same', 'same', 'added', 'same', 'same', 'fold'])
+  })
+  it('leaves short runs alone', () => {
+    const items = [{ kind: 'added' }, ...same(3), { kind: 'removed' }]
+    expect(foldUnchanged(items, 1)).toHaveLength(5)
+  })
+})

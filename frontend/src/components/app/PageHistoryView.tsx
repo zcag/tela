@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, History } from 'lucide-react'
 import { ApiError, api } from '../../lib/api'
 import { usePage } from '../../lib/queries/pages'
@@ -14,6 +14,7 @@ import {
 import { parseSqliteTs } from '../../lib/types'
 import { relativeTimeFromSqlite } from '../../lib/relativeTime'
 import { Badge } from '../ui/badge'
+import { ToggleGroup, ToggleGroupItem } from '../ui/toggle'
 import { Button } from '../ui/button'
 import {
   Card,
@@ -155,15 +156,16 @@ function PageHistoryAuthed({
     }
   }, [canLoadMore, lastId, loadingMore, pageId, qc])
 
-  const [selectedId, setSelectedId] = useState<number | null>(null)
-  const selectedRevision = useMemo(
-    () => allRevisions.find((r) => r.id === selectedId) ?? null,
-    [allRevisions, selectedId],
-  )
+  // The newest revision is open by default: the question a history page
+  // answers first is "what was the last change".
+  const [pickedId, setPickedId] = useState<number | null>(null)
+  const selectedId = pickedId ?? allRevisions[0]?.id ?? null
+  const selectedIndex = allRevisions.findIndex((r) => r.id === selectedId)
+  const selectedRevision = selectedIndex >= 0 ? allRevisions[selectedIndex] : null
+  const previousRevision =
+    selectedIndex >= 0 ? (allRevisions[selectedIndex + 1] ?? null) : null
 
-  const handleRowClick = useCallback((id: number) => {
-    setSelectedId((prev) => (prev === id ? null : id))
-  }, [])
+  const handleRowClick = useCallback((id: number) => setPickedId(id), [])
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
@@ -199,10 +201,12 @@ function PageHistoryAuthed({
             <RevisionListEmpty />
           ) : (
             <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-1)]">
-              {allRevisions.map((rev) => (
+              {allRevisions.map((rev, i) => (
                 <RevisionRow
                   key={rev.id}
                   revision={rev}
+                  previous={allRevisions[i + 1] ?? null}
+                  isCurrent={i === 0}
                   selected={rev.id === selectedId}
                   onSelect={handleRowClick}
                 />
@@ -226,6 +230,8 @@ function PageHistoryAuthed({
 
         <RevisionPane
           revision={selectedRevision}
+          previous={previousRevision}
+          isFirst={selectedIndex === allRevisions.length - 1 && !canLoadMore}
           spaceId={spaceId}
           pageId={pageId}
           isOwner={isOwner}
@@ -237,11 +243,13 @@ function PageHistoryAuthed({
 
 interface RevisionRowProps {
   revision: PageRevision
+  previous: PageRevision | null
+  isCurrent: boolean
   selected: boolean
   onSelect: (id: number) => void
 }
 
-function RevisionRow({ revision, selected, onSelect }: RevisionRowProps) {
+function RevisionRow({ revision, previous, isCurrent, selected, onSelect }: RevisionRowProps) {
   const { id, author_username, source, byte_size, created_at } = revision
   const absoluteTs = useMemo(
     () => parseSqliteTs(created_at).toLocaleString(),
@@ -249,7 +257,7 @@ function RevisionRow({ revision, selected, onSelect }: RevisionRowProps) {
   )
   const rel = relativeTimeFromSqlite(created_at)
   const author = author_username ?? 'Unknown'
-  const sizeLabel = formatBytes(byte_size)
+  const sizeLabel = previous ? formatDelta(byte_size - previous.byte_size) : formatBytes(byte_size)
 
   return (
     <li className="m-0 p-0 list-none">
@@ -277,6 +285,11 @@ function RevisionRow({ revision, selected, onSelect }: RevisionRowProps) {
           className="text-[length:var(--text-sm)] text-[var(--text-primary)] font-[family-name:var(--font-sans)]"
         >
           {rel}
+          {isCurrent ? (
+            <Badge variant="muted" className="ml-[var(--space-2)]">
+              Current
+            </Badge>
+          ) : null}
         </span>
         <span className="flex items-center gap-[var(--space-2)] text-[length:var(--text-xs)] text-[var(--text-muted)] font-[family-name:var(--font-sans)]">
           <span className="truncate">{author}</span>
@@ -290,6 +303,8 @@ function RevisionRow({ revision, selected, onSelect }: RevisionRowProps) {
 
 interface RevisionPaneProps {
   revision: PageRevision | null
+  previous: PageRevision | null
+  isFirst: boolean
   spaceId: number
   pageId: number
   isOwner: boolean
@@ -297,6 +312,8 @@ interface RevisionPaneProps {
 
 function RevisionPane({
   revision,
+  previous,
+  isFirst,
   spaceId,
   pageId,
   isOwner,
@@ -321,6 +338,8 @@ function RevisionPane({
   return (
     <RevisionPaneSelected
       revision={revision}
+      previous={previous}
+      isFirst={isFirst}
       spaceId={spaceId}
       pageId={pageId}
       isOwner={isOwner}
@@ -330,24 +349,43 @@ function RevisionPane({
 
 interface RevisionPaneSelectedProps {
   revision: PageRevision
+  previous: PageRevision | null
+  isFirst: boolean
   spaceId: number
   pageId: number
   isOwner: boolean
 }
 
+type CompareWith = 'previous' | 'current'
+
 function RevisionPaneSelected({
   revision,
+  previous,
+  isFirst,
   spaceId,
   pageId,
   isOwner,
 }: RevisionPaneSelectedProps) {
+  const [compareWith, setCompareWith] = useState<CompareWith>('previous')
   const fullRevision = useRevision({ pageId, revId: revision.id })
+  // The predecessor may sit past the loaded list page; one row fetched by
+  // cursor finds it either way.
+  const prevId = usePreviousRevisionId(pageId, revision.id, previous?.id ?? null, !isFirst)
+  const prevRevision = useRevision({ pageId, revId: prevId ?? null, enabled: compareWith === 'previous' && prevId != null })
   const page = usePage(pageId)
   const navigate = useNavigate()
   const ts = parseSqliteTs(revision.created_at).toLocaleString()
-  const bothSettled =
-    fullRevision.data != null && page.data != null
-  const anyError = fullRevision.isError || page.isError
+  const prevLabel = prevId != null ? `Revision #${prevId}` : 'Empty page'
+
+  let pair: { old: string; new: string; oldLabel: string; newLabel: string } | null = null
+  if (compareWith === 'previous') {
+    const prevBody = prevId === undefined ? null : prevId === null ? '' : (prevRevision.data?.body ?? null)
+    if (fullRevision.data && prevBody != null)
+      pair = { old: prevBody, new: fullRevision.data.body, oldLabel: prevLabel, newLabel: `Revision #${revision.id}` }
+  } else if (fullRevision.data && page.data) {
+    pair = { old: fullRevision.data.body, new: page.data.body, oldLabel: `Revision #${revision.id}`, newLabel: 'Current page' }
+  }
+  const anyError = fullRevision.isError || page.isError || prevRevision.isError
 
   // M9.3 — Open-as-draft confirmation. State lives per selected revision so
   // switching revisions in the list discards any half-opened dialog.
@@ -364,24 +402,45 @@ function RevisionPaneSelected({
   return (
     <Card className="self-start">
       <CardHeader>
-        <CardTitle>Revision #{revision.id}</CardTitle>
-        <CardDescription>
-          {revision.author_username ?? 'Unknown'} · {ts}
-        </CardDescription>
+        <div className="flex items-start justify-between gap-[var(--space-3)] flex-wrap">
+          <div className="flex flex-col gap-[var(--space-1)] min-w-0">
+            <CardTitle>Revision #{revision.id}</CardTitle>
+            <CardDescription>
+              {revision.author_username ?? 'Unknown'} · {revision.source} · {ts}
+            </CardDescription>
+          </div>
+          <ToggleGroup
+            type="single"
+            value={compareWith}
+            onValueChange={(v) => {
+              if (v === 'previous' || v === 'current') setCompareWith(v)
+            }}
+            aria-label="Compare with"
+          >
+            <ToggleGroupItem value="previous" size="sm">
+              What changed here
+            </ToggleGroupItem>
+            <ToggleGroupItem value="current" size="sm">
+              Compare to current
+            </ToggleGroupItem>
+          </ToggleGroup>
+        </div>
       </CardHeader>
       <CardBody>
         {anyError ? (
           <p className="m-0 text-[length:var(--text-sm)] text-[var(--danger)]">
             Couldn't load this revision.
           </p>
-        ) : !bothSettled ? (
+        ) : !pair ? (
           <DiffPaneSkeleton />
         ) : (
           <DiffViewer
-            oldBody={fullRevision.data.body}
-            newBody={page.data.body}
-            oldLabel={`Revision #${revision.id}`}
-            newLabel="Current"
+            key={`${revision.id}:${compareWith}`}
+            oldBody={pair.old}
+            newBody={pair.new}
+            oldLabel={pair.oldLabel}
+            newLabel={pair.newLabel}
+            pageId={pageId}
           />
         )}
         {isOwner ? (
@@ -438,6 +497,34 @@ function DiffPaneSkeleton() {
       <div className="h-[var(--space-7)] rounded-[var(--radius-sm)] bg-[var(--surface-3)]" />
     </div>
   )
+}
+
+function formatDelta(delta: number): string {
+  if (delta === 0) return 'no size change'
+  return `${delta > 0 ? '+' : '-'}${formatBytes(Math.abs(delta))}`
+}
+
+// The id of the revision just before revId: the loaded list knows it in the
+// common case; past the loaded page, one row by cursor answers it.
+function usePreviousRevisionId(
+  pageId: number,
+  revId: number,
+  known: number | null,
+  exists: boolean,
+): number | null | undefined {
+  const q = useQuery({
+    queryKey: [...revisionKeys.page(pageId), 'before', revId] as const,
+    queryFn: async () => {
+      const { revisions } = await api<{ revisions: PageRevision[] }>(
+        `/api/pages/${pageId}/revisions?cursor=${revId}&limit=1`,
+      )
+      return revisions[0]?.id ?? null
+    },
+    enabled: known == null && exists,
+    staleTime: Infinity,
+  })
+  if (known != null || !exists) return known
+  return q.isSuccess ? q.data : undefined
 }
 
 function formatBytes(bytes: number): string {

@@ -96,7 +96,7 @@ const meta: Meta<typeof DiffViewer> = {
     layout: 'padded',
   },
   argTypes: {
-    defaultMode: { control: 'inline-radio', options: ['split', 'inline'] },
+    defaultMode: { control: 'inline-radio', options: ['rendered', 'unified', 'split'] },
   },
 }
 export default meta
@@ -144,13 +144,13 @@ export const NoChanges: Story = {
 }
 
 export const Inline: Story = {
-  name: 'Inline mode (defaultMode=inline)',
+  name: 'Markdown mode (defaultMode=unified)',
   args: {
     oldBody: OLD_MIXED,
     newBody: NEW_MIXED,
     oldLabel: 'Revision #5',
     newLabel: 'Current',
-    defaultMode: 'inline',
+    defaultMode: 'unified',
   },
 }
 
