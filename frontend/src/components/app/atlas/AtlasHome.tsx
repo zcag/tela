@@ -5,7 +5,6 @@ import { Button } from '../../ui/button'
 import { StatusBadge } from '../../ui/status-badge'
 import { EmptyState } from '../../ui/empty-state'
 import { useMe } from '../../../lib/queries/auth'
-import { useOrgs } from '../../../lib/queries/orgs'
 import {
   type AtlasOwner,
   type AtlasProject,
@@ -16,6 +15,7 @@ import {
   fmtRelative,
   fmtUntil,
   freshnessTone,
+  useAtlasOwnerOptions,
 } from './atlas-lib'
 import { NewProjectDialog } from './NewProjectDialog'
 import { CredentialsDialog } from './CredentialsDialog'
@@ -73,17 +73,7 @@ export function AtlasHome() {
     })
   }, [projects, me?.id])
 
-  // Owners the caller may create a project under: themselves (personal) + every
-  // org they administer — independent of whether a project already exists there.
-  const orgs = useOrgs().data
-  const ownerOptions = useMemo<AtlasOwner[]>(() => {
-    const out: AtlasOwner[] = []
-    if (me) out.push({ kind: 'user', id: me.id, name: me.display_name || me.username })
-    for (const o of orgs ?? []) {
-      if (o.my_role === 'admin') out.push({ kind: 'org', id: o.id, name: o.name })
-    }
-    return out
-  }, [me, orgs])
+  const ownerOptions = useAtlasOwnerOptions()
 
   const counts = useMemo(() => {
     const c = { fresh: 0, running: 0, failed: 0, stale: 0, unreachable: 0 }

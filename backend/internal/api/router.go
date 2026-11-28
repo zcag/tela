@@ -161,6 +161,7 @@ func registerRoutes(srv *Server, mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/atlas/projects/{id}", srv.PatchAtlasProject)
 	mux.HandleFunc("DELETE /api/atlas/projects/{id}", srv.DeleteAtlasProject)
 	mux.HandleFunc("POST /api/atlas/projects/{id}/run", srv.RunAtlasProject)
+	mux.HandleFunc("POST /api/atlas/projects/{id}/transfer", srv.TransferAtlasProject)
 
 	mux.HandleFunc("POST /api/atlas/projects/{id}/sources", srv.CreateAtlasSource)
 	mux.HandleFunc("GET /api/atlas/projects/{id}/sources", srv.ListAtlasSources)

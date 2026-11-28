@@ -59,19 +59,44 @@ func loadAtlasProject(ctx context.Context, db *sql.DB, projectID int64) (atlasPr
 // run if it doesn't exist yet (atlas's create-if-missing) and persisting the new
 // id on the project. Returns the output space id + the optional top-dir parent
 // page generated subtrees nest under.
+//
+// A project that already published and then lost its space (deleted after its
+// pages were moved out: output_space_id is ON DELETE SET NULL) adopts the space
+// holding most of its live mapped pages instead, so new pages land beside the
+// ones it keeps updating rather than in a fresh second space.
 func (s *Server) ensureOutputSpace(ctx context.Context, p atlasProject) (int64, *int64, *apiErr) {
 	if p.OutputSpaceID != nil {
 		return *p.OutputSpaceID, p.OutputParentPageID, nil
 	}
-	spaceID, ae := s.createProjectOutputSpace(ctx, p.OwnerKind, p.OwnerID, p.Name)
-	if ae != nil {
-		return 0, nil, ae
+	spaceID, err := s.mappedOutputSpace(ctx, p.ID)
+	if err != nil {
+		return 0, nil, &apiErr{http.StatusInternalServerError, "internal", "lookup mapped pages failed"}
+	}
+	if spaceID == 0 {
+		var ae *apiErr
+		if spaceID, ae = s.createProjectOutputSpace(ctx, p.OwnerKind, p.OwnerID, p.Name); ae != nil {
+			return 0, nil, ae
+		}
 	}
 	if _, err := s.DB.ExecContext(ctx,
 		`UPDATE atlas_projects SET output_space_id = $1 WHERE id = $2`, spaceID, p.ID); err != nil {
 		return 0, nil, &apiErr{http.StatusInternalServerError, "internal", "persist output space failed"}
 	}
 	return spaceID, p.OutputParentPageID, nil
+}
+
+func (s *Server) mappedOutputSpace(ctx context.Context, projectID int64) (int64, error) {
+	var spaceID int64
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT pg.space_id FROM atlas_page_map m
+		  JOIN atlas_sources src ON src.id = m.source_id
+		  JOIN pages pg ON pg.id = m.page_id
+		 WHERE src.project_id = $1 AND pg.deleted_at IS NULL
+		 GROUP BY pg.space_id ORDER BY COUNT(*) DESC, pg.space_id LIMIT 1`, projectID).Scan(&spaceID)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	return spaceID, err
 }
 
 // createProjectOutputSpace creates a fresh space named after the project, owned

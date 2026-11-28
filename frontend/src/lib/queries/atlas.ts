@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { spaceKeys } from './spaces'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 
@@ -446,6 +447,22 @@ export function usePatchProject() {
     onSuccess: (_data, { id }) => {
       void qc.invalidateQueries({ queryKey: atlasKeys.projects() })
       void qc.invalidateQueries({ queryKey: atlasKeys.project(id) })
+    },
+  })
+}
+
+export function useTransferProject() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, org_id, move_output_space }: { id: number; org_id: number | null; move_output_space: boolean }) =>
+      api<{ project: AtlasProject }>(`/api/atlas/projects/${id}/transfer`, {
+        method: 'POST',
+        body: JSON.stringify({ org_id, move_output_space }),
+      }),
+    onSuccess: (_data, { id }) => {
+      void qc.invalidateQueries({ queryKey: atlasKeys.projects() })
+      void qc.invalidateQueries({ queryKey: atlasKeys.project(id) })
+      void qc.invalidateQueries({ queryKey: spaceKeys.all })
     },
   })
 }

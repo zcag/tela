@@ -4,7 +4,10 @@
 // estimates. Kept framework-light so every Atlas screen reads the same.
 import { useMemo } from 'react'
 import type { StatusBadgeProps } from '../../ui/status-badge'
+import { useMe } from '../../../lib/queries/auth'
+import { useOrgs } from '../../../lib/queries/orgs'
 import type {
+  AtlasOwner,
   AtlasRun,
   AtlasRunEvent,
   AtlasRunStatus,
@@ -293,4 +296,19 @@ export function baselineFromRuns(runs?: AtlasRunSummary[]): number | undefined {
     }
   }
   return undefined
+}
+
+// The accounts the caller can own an Atlas project as: themselves, plus every
+// org they administer (the server's atlasOwnerManageErr bar).
+export function useAtlasOwnerOptions(): AtlasOwner[] {
+  const me = useMe().data
+  const orgs = useOrgs().data
+  return useMemo(() => {
+    const out: AtlasOwner[] = []
+    if (me) out.push({ kind: 'user', id: me.id, name: me.display_name || me.username })
+    for (const o of orgs ?? []) {
+      if (o.my_role === 'admin') out.push({ kind: 'org', id: o.id, name: o.name })
+    }
+    return out
+  }, [me, orgs])
 }

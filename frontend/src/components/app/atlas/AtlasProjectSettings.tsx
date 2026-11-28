@@ -5,6 +5,8 @@ import { Button } from '../../ui/button'
 import { Card, CardBody, CardHeader, CardTitle } from '../../ui/card'
 import { Input } from '../../ui/input'
 import { Select } from '../../ui/select'
+import { Checkbox } from '../../ui/checkbox'
+import { ApiError } from '../../../lib/api'
 import { EmptyState } from '../../ui/empty-state'
 import { AtlasBudgetNotice } from './AtlasBudgetNotice'
 import { useAtlasBudget } from '../../../lib/queries/atlas'
@@ -12,12 +14,15 @@ import { useSpaces } from '../../../lib/queries/spaces'
 import { usePages } from '../../../lib/queries/pages'
 import {
   type AtlasCadence,
+  type AtlasProject,
   useAtlasProject,
+  useTransferProject,
   useDeleteProject,
   usePatchProject,
 } from '../../../lib/queries/atlas'
 import { Field, FieldBlock } from './NewProjectDialog'
 import { SpacePicker, type SpaceChoice } from './SpacePicker'
+import { useAtlasOwnerOptions } from './atlas-lib'
 
 const CADENCES: { value: AtlasCadence; label: string }[] = [
   { value: '', label: 'Manual — I run it' },
@@ -161,6 +166,8 @@ export function AtlasProjectSettings() {
           </CardBody>
         </Card>
 
+        <OwnerCard project={project} />
+
         <Card>
           <CardHeader><CardTitle>Danger zone</CardTitle></CardHeader>
           <CardBody>
@@ -190,6 +197,77 @@ export function AtlasProjectSettings() {
         </Button>
       </div>
     </Shell>
+  )
+}
+
+function OwnerCard({ project }: { project: AtlasProject }) {
+  const owners = useAtlasOwnerOptions().filter(
+    (o) => !(o.kind === project.owner.kind && o.id === project.owner.id),
+  )
+  const transfer = useTransferProject()
+  const [target, setTarget] = useState('')
+  const [moveSpace, setMoveSpace] = useState(true)
+  const [confirm, setConfirm] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (owners.length === 0) return null
+  const to = owners.find((o) => `${o.kind}:${o.id}` === target)
+
+  async function run() {
+    if (!to) return
+    setError(null)
+    try {
+      await transfer.mutateAsync({
+        id: project.id,
+        org_id: to.kind === 'org' ? to.id : null,
+        move_output_space: moveSpace && project.output_space != null,
+      })
+      setConfirm(false)
+      setTarget('')
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to transfer.')
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader><CardTitle>Owner</CardTitle></CardHeader>
+      <CardBody className="flex flex-col gap-[var(--space-3)]">
+        <Field label="Transfer to" hint="Sources, credentials, runs and generated pages stay as they are; the next run keeps updating the same pages.">
+          <Select value={target} onChange={(e) => { setTarget(e.target.value); setConfirm(false); setError(null) }}>
+            <option value="">Choose an owner…</option>
+            {owners.map((o) => (
+              <option key={`${o.kind}:${o.id}`} value={`${o.kind}:${o.id}`}>
+                {o.kind === 'user' ? `${o.name} (personal)` : `${o.name} (org)`}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        {project.output_space && (
+          <label className="flex items-center gap-[var(--space-2)] text-[length:var(--text-sm)] text-[var(--text-primary)]">
+            <Checkbox checked={moveSpace} onCheckedChange={(v) => setMoveSpace(v === true)} aria-label="Also transfer the output space" />
+            Also transfer the output space “{project.output_space.name}”
+          </label>
+        )}
+        {error && <p role="alert" className="m-0 text-[length:var(--text-xs)] text-[var(--danger)]">{error}</p>}
+        {confirm && to ? (
+          <div className="flex flex-wrap items-center justify-between gap-[var(--space-3)]">
+            <span className="text-[length:var(--text-sm)] text-[var(--text-muted)]">
+              Transfer this project to {to.kind === 'user' ? 'your personal account' : to.name}?
+            </span>
+            <div className="flex gap-[var(--space-2)]">
+              <Button variant="ghost" size="sm" onClick={() => setConfirm(false)}>Cancel</Button>
+              <Button variant="primary" size="sm" disabled={transfer.isPending} onClick={run}>
+                {transfer.isPending && <Loader2 className="size-[var(--space-4)] motion-safe:animate-spin" />}Transfer
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <Button variant="secondary" size="sm" disabled={!to} onClick={() => setConfirm(true)}>Transfer…</Button>
+          </div>
+        )}
+      </CardBody>
+    </Card>
   )
 }
 

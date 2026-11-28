@@ -394,6 +394,14 @@ func (s *Server) checkSpaceQuota(ctx context.Context, acct account) *apiErr {
 // checkAtlasSourceQuota gates connecting one more Atlas source to a project owned
 // by acct, against the plan's per-account max_atlas_sources (nil = unlimited).
 func (s *Server) checkAtlasSourceQuota(ctx context.Context, acct account) *apiErr {
+	return s.checkAtlasSourceQuotaN(ctx, acct, 1)
+}
+
+// checkAtlasSourceQuotaN gates adding n sources at once (a project transfer).
+func (s *Server) checkAtlasSourceQuotaN(ctx context.Context, acct account, n int64) *apiErr {
+	if n == 0 {
+		return nil
+	}
 	p, err := planFor(ctx, s.DB, acct)
 	if err != nil {
 		return internalQuotaErr()
@@ -405,7 +413,7 @@ func (s *Server) checkAtlasSourceQuota(ctx context.Context, acct account) *apiEr
 	if err != nil {
 		return internalQuotaErr()
 	}
-	if used+1 > *p.MaxAtlasSources {
+	if used+n > *p.MaxAtlasSources {
 		return quotaErr("%s plan Atlas source limit reached (%d) — upgrade to connect more sources", p.Name, *p.MaxAtlasSources)
 	}
 	return nil
