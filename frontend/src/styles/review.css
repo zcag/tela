@@ -26,6 +26,19 @@
   ::highlight(tela-comment-active) {
     background-color: color-mix(in srgb, var(--comment-anchor-color) 45%, transparent);
   }
+  /* The add-reaction button stays out of the way until you're on the card
+     (always there on touch, where there is no hover). */
+  .tela-thread-card:hover .tela-react-trigger,
+  .tela-thread-card[data-active] .tela-react-trigger,
+  .tela-react-trigger:focus-visible,
+  .tela-react-trigger[data-state='open'] {
+    opacity: 1;
+  }
+  @media (pointer: coarse) {
+    .tela-react-trigger {
+      opacity: 1;
+    }
+  }
   .tela-comment-mention {
     color: var(--accent);
     font-weight: 500;

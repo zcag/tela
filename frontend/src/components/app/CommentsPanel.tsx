@@ -8,7 +8,9 @@ import {
 import {
   useComments,
   useCreateComment,
+  useApplySuggestion,
   useDeleteComment,
+  useToggleReaction,
   useUpdateComment,
 } from '../../lib/comments/use-comments'
 import {
@@ -76,6 +78,8 @@ export function CommentsPanel({
   const createComment = useCreateComment(pageId, me)
   const updateComment = useUpdateComment(pageId)
   const deleteComment = useDeleteComment(pageId)
+  const toggleReaction = useToggleReaction(pageId, me)
+  const applySuggestion = useApplySuggestion(pageId)
   const [localActive, setLocalActive] = useState<number | null>(null)
   const activeId = activeIdProp !== undefined ? activeIdProp : localActive
   const setActive = onActiveChange ?? setLocalActive
@@ -107,6 +111,10 @@ export function CommentsPanel({
     },
     onToggleResolved: async (id: number, resolved: boolean) => {
       await updateComment.mutateAsync({ id, resolved })
+    },
+    onReact: (id: number, emoji: string) => toggleReaction.mutate({ id, emoji }),
+    onApply: async (id: number) => {
+      await applySuggestion.mutateAsync({ id })
     },
   }
 
@@ -161,9 +169,20 @@ export function CommentsPanel({
               />
             </div>
           ) : canCompose ? (
-            <p className="m-0 px-[var(--space-3)] py-[var(--space-2)] rounded-[var(--radius-sm)] bg-[var(--surface-2)] text-[length:var(--text-xs)] text-[var(--text-muted)] font-[family-name:var(--font-sans)]">
-              Select text on the page and press Comment ({COMMENT_SHORTCUT_LABEL}) to start a thread.
-            </p>
+            <div className="flex flex-col gap-[var(--space-2)]">
+              <p className="m-0 text-[length:var(--text-xs)] text-[var(--text-muted)] font-[family-name:var(--font-sans)]">
+                Select text on the page and press Comment ({COMMENT_SHORTCUT_LABEL}), or start a thread about the whole page:
+              </p>
+              <CommentInput
+                compact
+                spaceId={spaceId}
+                draftKey={`page:${pageId}`}
+                placeholder="Comment on this page"
+                onSubmit={async (body) => {
+                  await createComment.mutateAsync({ body, page_level: true })
+                }}
+              />
+            </div>
           ) : null}
 
           {commentsQuery.isLoading ? (
@@ -178,6 +197,7 @@ export function CommentsPanel({
                 key={t.root.id}
                 thread={t}
                 meId={me.id}
+                meUsername={me.username}
                 isSpaceOwner={isSpaceOwner}
                 spaceId={spaceId}
                 active={activeId === t.root.id}

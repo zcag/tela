@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
+import { pageKeys } from '../queries/pages'
 
 export interface Comment {
   id: number
@@ -20,7 +21,21 @@ export interface Comment {
   resolved_by_username?: string
   created_at: string
   updated_at: string
+  // Replacement text the root proposes for its passage; applied_* once an
+  // editor applied it to the page.
+  suggestion?: string
+  suggestion_applied_at?: string
+  suggestion_applied_by_username?: string
+  reactions?: CommentReaction[]
 }
+
+export interface CommentReaction {
+  emoji: string
+  users: string[]
+}
+
+// The reaction palette; mirrors commentReactionEmoji in the backend.
+export const REACTION_EMOJI = ['👍', '✅', '👀', '🎉', '❤️', '🤔'] as const
 
 export interface CommentThread {
   root: Comment
@@ -65,6 +80,9 @@ export interface CreateCommentInput {
   anchor_prefix?: string
   anchor_exact?: string
   anchor_suffix?: string
+  suggestion?: string
+  // A thread about the page as a whole, with no anchor.
+  page_level?: boolean
 }
 
 interface OptimisticContext {
@@ -104,6 +122,7 @@ export function useCreateComment(pageId: number, me: { id: number; username: str
         anchor_prefix: input.anchor_prefix,
         anchor_exact: input.anchor_exact,
         anchor_suffix: input.anchor_suffix,
+        suggestion: input.suggestion,
         resolved: false,
         created_at: nowIso,
         updated_at: nowIso,
@@ -197,6 +216,76 @@ export function useDeleteComment(pageId: number) {
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: commentKeys.page(pageId) })
+    },
+  })
+}
+
+function patchComment(threads: CommentThread[], c: Comment): CommentThread[] {
+  return threads.map((t) =>
+    t.root.id === c.id
+      ? { ...t, root: { ...t.root, ...c } }
+      : { ...t, replies: t.replies.map((r) => (r.id === c.id ? { ...r, ...c } : r)) },
+  )
+}
+
+// Toggle the viewer's emoji on a comment. Optimistic: the chip flips at once,
+// the server's answer then replaces the comment's reactions.
+export function useToggleReaction(pageId: number, me: { username: string }) {
+  const qc = useQueryClient()
+  const key = commentKeys.page(pageId)
+  return useMutation<Comment, Error, { id: number; emoji: string }, { previous?: CommentThread[] }>({
+    mutationFn: async ({ id, emoji }) => {
+      const { comment } = await api<{ comment: Comment }>(`/api/comments/${id}/reactions`, {
+        method: 'POST',
+        body: JSON.stringify({ emoji }),
+      })
+      return comment
+    },
+    onMutate: async ({ id, emoji }) => {
+      await qc.cancelQueries({ queryKey: key })
+      const previous = qc.getQueryData<CommentThread[]>(key)
+      if (previous) {
+        const flip = (c: Comment): Comment => {
+          const rs = (c.reactions ?? []).map((r) => ({ ...r, users: [...r.users] }))
+          const r = rs.find((x) => x.emoji === emoji)
+          if (!r) rs.push({ emoji, users: [me.username] })
+          else if (r.users.includes(me.username)) r.users = r.users.filter((u) => u !== me.username)
+          else r.users.push(me.username)
+          return { ...c, reactions: rs.filter((x) => x.users.length > 0) }
+        }
+        qc.setQueryData<CommentThread[]>(
+          key,
+          previous.map((t) =>
+            t.root.id === id
+              ? { ...t, root: flip(t.root) }
+              : { ...t, replies: t.replies.map((r) => (r.id === id ? flip(r) : r)) },
+          ),
+        )
+      }
+      return { previous }
+    },
+    onError: (_e, _v, ctx) => {
+      if (ctx?.previous) qc.setQueryData(key, ctx.previous)
+    },
+    onSuccess: (c) => {
+      const cur = qc.getQueryData<CommentThread[]>(key)
+      if (cur) qc.setQueryData(key, patchComment(cur, { ...c, reactions: c.reactions ?? [] }))
+    },
+  })
+}
+
+// Apply a suggested change: the server rewrites the passage in the page body
+// and resolves the thread, so both the threads and the page are refetched.
+export function useApplySuggestion(pageId: number) {
+  const qc = useQueryClient()
+  return useMutation<Comment, Error, { id: number }>({
+    mutationFn: async ({ id }) => {
+      const { comment } = await api<{ comment: Comment }>(`/api/comments/${id}/apply`, { method: 'POST' })
+      return comment
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: commentKeys.page(pageId) })
+      void qc.invalidateQueries({ queryKey: pageKeys.detail(pageId) })
     },
   })
 }

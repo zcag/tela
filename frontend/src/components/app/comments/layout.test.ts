@@ -39,7 +39,7 @@ describe('layoutMargin', () => {
     expect(t.get('a')).toBe(32)
   })
 
-  it('never places a card above the rail', () => {
+  it('keeps the selected card at its passage even when earlier ones must go above the top', () => {
     const t = layoutMargin(
       [
         { id: 'a', want: 0, height: 80 },
@@ -48,7 +48,19 @@ describe('layoutMargin', () => {
       'b',
       8,
     )
+    expect(t.get('b')).toBe(10)
+    expect(t.get('a')).toBe(-78)
+  })
+
+  it('without a selection, never places a card above the rail', () => {
+    const t = layoutMargin(
+      [
+        { id: 'a', want: -20, height: 80 },
+        { id: 'b', want: 10, height: 50 },
+      ],
+      null,
+      8,
+    )
     expect(Math.min(...t.values())).toBe(0)
-    expect(t.get('b')! - t.get('a')!).toBe(88)
   })
 })

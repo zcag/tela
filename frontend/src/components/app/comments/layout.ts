@@ -30,8 +30,11 @@ export function layoutMargin(items: MarginItem[], activeId: string | null, gap: 
     top.set(sorted[i].id, t)
     ceiling = t - gap
   }
-  // Pushed above the rail's top: shift everything down so nothing is cut off.
+  // With nothing selected, cards pushed above the rail's top shift back down
+  // so none is cut off. With a card selected, it keeps its spot level with its
+  // passage and the earlier ones may slide up out of view, as in a document
+  // margin: drifting the selected card away from its text is the worse failure.
   const minTop = Math.min(...top.values())
-  if (minTop < 0) for (const [k, v] of top) top.set(k, v - minTop)
+  if (minTop < 0 && !activeId) for (const [k, v] of top) top.set(k, v - minTop)
   return top
 }

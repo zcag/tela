@@ -53,10 +53,13 @@ import { useReaderCommentAnchor } from '../../lib/comments/useReaderCommentAncho
 import {
   useComments,
   useCreateComment,
+  useApplySuggestion,
   useDeleteComment,
+  useToggleReaction,
   useUpdateComment,
 } from '../../lib/comments/use-comments'
 import { CommentMargin } from './comments/CommentMargin'
+import type { DraftSubmit } from './comments/DraftComposer'
 import { SelectionBubble } from './comments/SelectionBubble'
 import type { SelectionSnapshot } from '../../lib/comments/selection'
 import { useMarginFits } from './comments/useMarginFits'
@@ -514,12 +517,16 @@ function PageViewer({
   const [marginHidden, setMarginHidden] = useState(false)
   const marginOn = commentsEnabled && marginFits && !marginHidden && me.data != null
   const [activeThread, setActiveThread] = useState<number | null>(null)
-  const [draft, setDraft] = useState<SelectionSnapshot | null>(null)
+  // A thread being written in the margin: on a selected passage, or 'page'
+  // for one about the whole page.
+  const [draft, setDraft] = useState<SelectionSnapshot | 'page' | null>(null)
   const [composeSignal, setComposeSignal] = useState(0)
   const meForComments = me.data ?? { id: 0, username: '' }
   const createComment = useCreateComment(page.id, meForComments)
   const updateComment = useUpdateComment(page.id)
   const deleteComment = useDeleteComment(page.id)
+  const toggleReaction = useToggleReaction(page.id, meForComments)
+  const applySuggestion = useApplySuggestion(page.id)
   const threadActions = useMemo(
     () => ({
       onReply: async (rootId: number, body: string) => {
@@ -534,8 +541,12 @@ function PageViewer({
       onToggleResolved: async (id: number, resolved: boolean) => {
         await updateComment.mutateAsync({ id, resolved })
       },
+      onReact: (id: number, emoji: string) => toggleReaction.mutate({ id, emoji }),
+      onApply: async (id: number) => {
+        await applySuggestion.mutateAsync({ id })
+      },
     }),
-    [createComment, updateComment, deleteComment],
+    [createComment, updateComment, deleteComment, toggleReaction, applySuggestion],
   )
   const startComment = useCallback(
     (snap: SelectionSnapshot) => {
@@ -552,14 +563,19 @@ function PageViewer({
     [marginFits],
   )
   const submitDraft = useCallback(
-    async (body: string) => {
+    async ({ body, suggestion }: DraftSubmit) => {
       if (!draft) return
-      const created = await createComment.mutateAsync({
-        body,
-        anchor_prefix: draft.anchor.prefix,
-        anchor_exact: draft.anchor.exact,
-        anchor_suffix: draft.anchor.suffix,
-      })
+      const created = await createComment.mutateAsync(
+        draft === 'page'
+          ? { body, page_level: true }
+          : {
+              body,
+              suggestion,
+              anchor_prefix: draft.anchor.prefix,
+              anchor_exact: draft.anchor.exact,
+              anchor_suffix: draft.anchor.suffix,
+            },
+      )
       setDraft(null)
       document.getSelection()?.removeAllRanges()
       if (created?.id) setActiveThread(created.id)
@@ -946,10 +962,16 @@ function PageViewer({
                 setDraft(null)
                 setActiveThread(id)
               }}
-              draft={draft}
+              draft={draft === 'page' ? { range: null, preview: '' } : draft}
               onDraftSubmit={submitDraft}
               onDraftCancel={() => setDraft(null)}
+              onStartPageComment={() => {
+                setActiveThread(null)
+                setDraft('page')
+              }}
               meId={me.data.id}
+              meUsername={me.data.username}
+              pageId={page.id}
               isSpaceOwner={isSpaceOwner}
               spaceId={spaceId}
               {...threadActions}

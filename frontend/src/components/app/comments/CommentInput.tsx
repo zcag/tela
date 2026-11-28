@@ -15,6 +15,31 @@ interface CommentInputProps {
   // Compact: a one-line "Reply…" field that grows into the full composer on
   // focus, so an idle thread costs one line instead of a form.
   compact?: boolean
+  // Keep unsent text across reloads and closed threads (per browser).
+  draftKey?: string
+  // Submit without text (a suggested edit carries its own content).
+  allowEmpty?: boolean
+}
+
+const DRAFT_PREFIX = 'tela:comment-draft:'
+
+function loadDraft(key?: string): string {
+  if (!key) return ''
+  try {
+    return localStorage.getItem(DRAFT_PREFIX + key) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function saveDraft(key: string | undefined, v: string) {
+  if (!key) return
+  try {
+    if (v) localStorage.setItem(DRAFT_PREFIX + key, v)
+    else localStorage.removeItem(DRAFT_PREFIX + key)
+  } catch {
+    // Storage unavailable (private window): drafts just don't persist.
+  }
 }
 
 const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
@@ -34,8 +59,14 @@ export function CommentInput({
   initial = '',
   spaceId,
   compact = false,
+  draftKey,
+  allowEmpty = false,
 }: CommentInputProps) {
-  const [body, setBody] = useState(initial)
+  const [body, setBodyState] = useState(() => initial || loadDraft(draftKey))
+  const setBody = (v: string) => {
+    setBodyState(v)
+    saveDraft(draftKey, v)
+  }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [focused, setFocused] = useState(!!autoFocus)
@@ -79,7 +110,7 @@ export function CommentInput({
 
   async function submit() {
     const trimmed = body.trim()
-    if (!trimmed || busy) return
+    if ((!trimmed && !allowEmpty) || busy) return
     setBusy(true)
     setError(null)
     try {
@@ -90,7 +121,7 @@ export function CommentInput({
         ref.current?.blur()
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not post. Try again.')
+      setError(err instanceof ApiError || err instanceof Error ? err.message : 'Could not post. Try again.')
     } finally {
       setBusy(false)
     }
@@ -211,7 +242,7 @@ export function CommentInput({
             size="sm"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => void submit()}
-            disabled={busy || body.trim().length === 0}
+            disabled={busy || (body.trim().length === 0 && !allowEmpty)}
           >
             {busy ? 'Sending…' : submitLabel}
           </Button>

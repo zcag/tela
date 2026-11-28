@@ -2,14 +2,16 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { CommentThread } from '../../../lib/comments/use-comments'
 import { resolveViewAnchors } from '../../../lib/comments/view-anchor'
 import { paintActivePassage } from '../../../lib/comments/active-highlight'
+import { MessageSquarePlus } from 'lucide-react'
 import { Toggle } from '../../ui/toggle'
-import { cn } from '../../../lib/utils'
-import { CommentInput } from './CommentInput'
+import { DraftComposer, type DraftSubmit } from './DraftComposer'
 import { layoutMargin } from './layout'
 import { ThreadCard, type ThreadActions } from './ThreadCard'
 
+// A thread being written: on a passage (range + its text), or, with range
+// null, about the whole page.
 export interface CommentDraft {
-  range: Range
+  range: Range | null
   preview: string
 }
 
@@ -21,11 +23,14 @@ interface CommentMarginProps extends ThreadActions {
   activeId: number | null
   onActivate: (id: number | null) => void
   draft: CommentDraft | null
-  onDraftSubmit: (body: string) => Promise<void>
+  onDraftSubmit: (d: DraftSubmit) => Promise<void>
   onDraftCancel: () => void
+  onStartPageComment: () => void
   meId: number
+  meUsername: string
   isSpaceOwner: boolean
   spaceId: number
+  pageId: number
 }
 
 const GAP = 8
@@ -45,9 +50,12 @@ export function CommentMargin({
   draft,
   onDraftSubmit,
   onDraftCancel,
+  onStartPageComment,
   meId,
+  meUsername,
   isSpaceOwner,
   spaceId,
+  pageId,
   ...actions
 }: CommentMarginProps) {
   const railRef = useRef<HTMLDivElement>(null)
@@ -91,9 +99,11 @@ export function CommentMargin({
         last = Math.max(last, top)
       }
     }
-    // Threads whose passage is gone queue up after the last placed one.
-    for (const t of visible) if (!ranges.has(t.root.id)) next[String(t.root.id)] = last + 1
-    if (draft) next[DRAFT] = draft.range.getBoundingClientRect().top - origin
+    // Page-level threads lead the margin; threads whose passage is gone queue
+    // up after the last placed one.
+    for (const t of visible)
+      if (!ranges.has(t.root.id)) next[String(t.root.id)] = t.root.anchor_exact ? last + 1 : 1
+    if (draft) next[DRAFT] = draft.range ? draft.range.getBoundingClientRect().top - origin : 1
     setWants(next)
   }, [ranges, visible, draft, tick])
 
@@ -112,6 +122,28 @@ export function CommentMargin({
   const focusRange = draft?.range ?? ranges.get(hoverId ?? activeId ?? -1) ?? null
   useEffect(() => paintActivePassage(focusRange), [focusRange])
 
+  // Alt+Down / Alt+Up step through the threads in page order, bringing each
+  // passage into view: reviewing a page's comments without the mouse.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
+      const t = e.target as HTMLElement | null
+      if (t?.closest('input, textarea, [contenteditable="true"]')) return
+      const order = visible
+        .map((th) => ({ id: th.root.id, want: wants[String(th.root.id)] ?? Infinity }))
+        .sort((a, b) => a.want - b.want)
+      if (order.length === 0) return
+      e.preventDefault()
+      const i = order.findIndex((o) => o.id === activeId)
+      const next = e.key === 'ArrowDown' ? (i + 1) % order.length : i <= 0 ? order.length - 1 : i - 1
+      const id = order[next].id
+      onActivate(id)
+      ranges.get(id)?.startContainer.parentElement?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [visible, wants, activeId, onActivate, ranges])
+
   const bottom = Math.max(0, ...[...placed].map(([id, t]) => t + (heights[id] ?? 80)))
   const pos = (id: string) => ({ top: placed.get(id) ?? 0 })
 
@@ -128,15 +160,23 @@ export function CommentMargin({
         style={pos(HEADER)}
         className="absolute inset-x-0 flex items-center justify-between gap-[var(--space-2)] text-[length:var(--text-xs)] text-[var(--text-muted)]"
       >
-        <span>
-          {openCount === 0 ? 'No open comments' : `${openCount} open ${openCount === 1 ? 'thread' : 'threads'}`}
-          {' · '}select text to comment
+        <span title="Select text to comment on it. Alt+Up/Down moves between threads.">
+          {openCount === 0 ? 'No open comments' : `${openCount} open`}
         </span>
-        {resolvedCount > 0 ? (
-          <Toggle size="sm" pressed={showResolved} onPressedChange={onShowResolvedChange}>
-            Resolved ({resolvedCount})
-          </Toggle>
-        ) : null}
+        <span className="flex items-center gap-[var(--space-1)]">
+          {resolvedCount > 0 ? (
+            <Toggle size="sm" pressed={showResolved} onPressedChange={onShowResolvedChange}>
+              Resolved ({resolvedCount})
+            </Toggle>
+          ) : null}
+          <button
+            type="button"
+            onClick={onStartPageComment}
+            className="inline-flex items-center gap-[var(--space-1)] h-[var(--space-6)] px-[var(--space-2)] rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-2)] cursor-pointer"
+          >
+            <MessageSquarePlus width={13} height={13} /> Page comment
+          </button>
+        </span>
       </Measured>
 
       {visible.map((t) => {
@@ -154,12 +194,13 @@ export function CommentMargin({
             <ThreadCard
               thread={t}
               meId={meId}
+              meUsername={meUsername}
               isSpaceOwner={isSpaceOwner}
               spaceId={spaceId}
               active={activeId === t.root.id && !draft}
               onActivate={() => onActivate(t.root.id)}
-              showQuote={!ranges.has(t.root.id)}
-              isOrphan={!ranges.has(t.root.id)}
+              showQuote={!ranges.has(t.root.id) && !!t.root.anchor_exact}
+              isOrphan={!ranges.has(t.root.id) && !!t.root.anchor_exact}
               {...actions}
             />
           </Measured>
@@ -168,22 +209,13 @@ export function CommentMargin({
 
       {draft ? (
         <Measured id={DRAFT} onHeight={onHeight} className="absolute inset-x-0 z-10" style={pos(DRAFT)}>
-          <div
-            className={cn(
-              'flex flex-col gap-[var(--space-2)] p-[var(--space-3)] rounded-[var(--radius-md)]',
-              'border border-[var(--comment-anchor-color)] bg-[var(--surface-1)] shadow-[var(--shadow-lg)]',
-            )}
-          >
-            <p className="m-0 pl-[var(--space-2)] border-l-2 border-[var(--comment-anchor-color)] text-[length:var(--text-xs)] text-[var(--text-muted)] line-clamp-2">
-              {draft.preview}
-            </p>
-            <CommentInput
-              autoFocus
-              spaceId={spaceId}
-              onSubmit={onDraftSubmit}
-              onCancel={onDraftCancel}
-            />
-          </div>
+          <DraftComposer
+            quote={draft.range ? draft.preview : null}
+            spaceId={spaceId}
+            draftKey={draft.range ? undefined : `page:${pageId}`}
+            onSubmit={onDraftSubmit}
+            onCancel={onDraftCancel}
+          />
         </Measured>
       ) : null}
     </aside>

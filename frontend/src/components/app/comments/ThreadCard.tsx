@@ -12,17 +12,21 @@ import {
 import { cn } from '../../../lib/utils'
 import { CommentInput } from './CommentInput'
 import { CommentText } from './mentions'
+import { ReactionPicker, Reactions, SuggestionBlock } from './extras'
 
 export interface ThreadActions {
   onReply: (rootId: number, body: string) => Promise<void>
   onEdit: (id: number, body: string) => Promise<void>
   onDelete: (id: number) => Promise<void>
   onToggleResolved: (id: number, resolved: boolean) => Promise<void>
+  onReact?: (id: number, emoji: string) => void
+  onApply?: (id: number) => Promise<void>
 }
 
 interface ThreadCardProps extends ThreadActions {
   thread: CommentThread
   meId: number
+  meUsername: string
   isSpaceOwner: boolean
   spaceId?: number
   // The selected thread: shows every reply and the reply box. Idle threads
@@ -53,6 +57,7 @@ export const ThreadCard = forwardRef<HTMLDivElement, ThreadCardProps>(function T
   {
     thread,
     meId,
+    meUsername,
     isSpaceOwner,
     spaceId,
     active,
@@ -65,6 +70,8 @@ export const ThreadCard = forwardRef<HTMLDivElement, ThreadCardProps>(function T
     onEdit,
     onDelete,
     onToggleResolved,
+    onReact,
+    onApply,
   },
   ref,
 ) {
@@ -102,6 +109,11 @@ export const ThreadCard = forwardRef<HTMLDivElement, ThreadCardProps>(function T
         className,
       )}
     >
+      {!root.anchor_exact && !root.parent_id ? (
+        <span className="text-[length:var(--text-xs)] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+          About this page
+        </span>
+      ) : null}
       {showQuote && root.anchor_exact ? (
         <p className="m-0 pl-[var(--space-2)] border-l-2 border-[var(--comment-anchor-color)] text-[length:var(--text-xs)] text-[var(--text-muted)] line-clamp-2">
           {root.anchor_exact}
@@ -116,6 +128,10 @@ export const ThreadCard = forwardRef<HTMLDivElement, ThreadCardProps>(function T
         spaceId={spaceId}
         onEdit={onEdit}
         onDelete={onDelete}
+        me={meUsername}
+        onReact={onReact}
+        clamp={!active}
+        between={root.suggestion != null ? <SuggestionBlock root={root} onApply={onApply} /> : null}
         trailing={
           pending ? null : (
             <button
@@ -152,7 +168,7 @@ export const ThreadCard = forwardRef<HTMLDivElement, ThreadCardProps>(function T
       {active
         ? replies.map((r) => (
             <div key={r.id} className="pt-[var(--space-2)] border-t border-[var(--border-subtle)]">
-              <CommentRow comment={r} meId={meId} isSpaceOwner={isSpaceOwner} spaceId={spaceId} onEdit={onEdit} onDelete={onDelete} />
+              <CommentRow comment={r} meId={meId} isSpaceOwner={isSpaceOwner} spaceId={spaceId} onEdit={onEdit} onDelete={onDelete} me={meUsername} onReact={onReact} />
             </div>
           ))
         : null}
@@ -163,6 +179,7 @@ export const ThreadCard = forwardRef<HTMLDivElement, ThreadCardProps>(function T
           spaceId={spaceId}
           placeholder={root.resolved ? 'Reply to reopen the discussion' : 'Reply, or @mention someone'}
           submitLabel="Reply"
+          draftKey={`reply:${root.id}`}
           onSubmit={(body) => onReply(root.id, body)}
         />
       ) : null}
@@ -178,9 +195,14 @@ interface CommentRowProps {
   onEdit: (id: number, body: string) => Promise<void>
   onDelete: (id: number) => Promise<void>
   trailing?: React.ReactNode
+  between?: React.ReactNode
+  me: string
+  onReact?: (id: number, emoji: string) => void
+  // Idle cards clamp long comments to a few lines.
+  clamp?: boolean
 }
 
-function CommentRow({ comment, meId, isSpaceOwner, spaceId, onEdit, onDelete, trailing }: CommentRowProps) {
+function CommentRow({ comment, meId, isSpaceOwner, spaceId, onEdit, onDelete, trailing, between, me, onReact, clamp }: CommentRowProps) {
   const [editing, setEditing] = useState(false)
   const pending = isOptimistic(comment.id)
   const canEdit = comment.author_id === meId && !pending
@@ -207,6 +229,7 @@ function CommentRow({ comment, meId, isSpaceOwner, spaceId, onEdit, onDelete, tr
           </span>
         </span>
         <span className="ml-auto flex items-center">
+          <ReactionPicker comment={comment} onReact={onReact} />
           {canEdit || canDelete ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -241,11 +264,13 @@ function CommentRow({ comment, meId, isSpaceOwner, spaceId, onEdit, onDelete, tr
             setEditing(false)
           }}
         />
-      ) : (
-        <p className="m-0 whitespace-pre-wrap break-words text-[length:var(--text-sm)] leading-[var(--leading-normal)] text-[var(--text-primary)]">
+      ) : comment.body ? (
+        <p className={cn('m-0 whitespace-pre-wrap break-words text-[length:var(--text-sm)] leading-[var(--leading-normal)] text-[var(--text-primary)]', clamp && 'line-clamp-2')}>
           <CommentText body={comment.body} />
         </p>
-      )}
+      ) : null}
+      {between}
+      <Reactions comment={comment} me={me} onReact={onReact} />
     </div>
   )
 }
