@@ -18,6 +18,16 @@ describe('splitBlocks', () => {
   })
 })
 
+describe('splitBlocks lists', () => {
+  it('splits a list into items, nested lines staying with their item', () => {
+    expect(splitBlocks('- a\n- b\n  - b1\n- c\n')).toEqual(['- a', '- b\n  - b1', '- c'])
+  })
+  it('turns one edited bullet into one changed item', () => {
+    const d = diffBlocks('- one\n- check nobody is deploying\n- three\n', '- one\n- check nobody else is deploying\n- three\n')
+    expect(d.map((e) => e.kind)).toEqual(['same', 'changed', 'same'])
+  })
+})
+
 describe('diffBlocks', () => {
   it('turns a one-word edit into a changed block with a word diff', () => {
     const old = '# Title\n\nThe deploy runs on Fridays after lunch.\n\nKeep this.\n'

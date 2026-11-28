@@ -101,8 +101,8 @@ function DiffStatsLine({ added, removed, blocks }: { added: number; removed: num
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
   return (
     <p className="m-0 flex items-center gap-[var(--space-3)] text-[length:var(--text-xs)] text-[var(--text-muted)]">
-      <span className="text-[var(--diff-add-fg)] font-medium">+{plural(added, 'word')}</span>
-      <span className="text-[var(--diff-del-fg)] font-medium">-{plural(removed, 'word')}</span>
+      {added > 0 ? <span className="text-[var(--diff-add-fg)] font-medium">+{plural(added, 'word')}</span> : null}
+      {removed > 0 ? <span className="text-[var(--diff-del-fg)] font-medium">-{plural(removed, 'word')}</span> : null}
       <span>in {plural(blocks, 'block')}</span>
     </p>
   )
@@ -201,8 +201,15 @@ function RenderedDiff({ entries, pageId }: { entries: BlockEntry[]; pageId?: num
           )}
         >
           {e.kind === 'changed' ? (
-            <p className="m-0 py-[var(--space-2)] whitespace-pre-wrap break-words text-[length:var(--text-base)] leading-[var(--leading-relaxed)] text-[var(--text-primary)] font-[family-name:var(--font-sans)]">
-              <Words parts={e.words} show="both" />
+            <p className="m-0 py-[var(--space-2)] flex gap-[var(--space-2)] whitespace-pre-wrap break-words text-[length:var(--text-base)] leading-[var(--leading-relaxed)] text-[var(--text-primary)] font-[family-name:var(--font-sans)]">
+              {e.marker ? (
+                <span aria-hidden className="shrink-0 min-w-[var(--space-4)] text-[var(--text-muted)]">
+                  {/^\d/.test(e.marker) ? e.marker : '•'}
+                </span>
+              ) : null}
+              <span className="min-w-0">
+                <Words parts={e.words} show="both" />
+              </span>
             </p>
           ) : (
             <div className={cn(e.kind === 'removed' && 'tela-diff-removed-block')}>

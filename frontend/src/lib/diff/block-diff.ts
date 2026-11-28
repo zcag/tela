@@ -16,7 +16,7 @@ export type BlockEntry =
   | { kind: 'same'; text: string }
   | { kind: 'added'; text: string }
   | { kind: 'removed'; text: string }
-  | { kind: 'changed'; old: string; new: string; words: WordPart[] }
+  | { kind: 'changed'; old: string; new: string; words: WordPart[]; marker?: string }
 
 export type LineEntry =
   | { kind: 'same'; text: string; oldNo: number; newNo: number }
@@ -56,7 +56,25 @@ export function splitBlocks(md: string): string[] {
     cur.push(line)
   }
   flush()
-  return out
+  return out.flatMap(splitListItems)
+}
+
+const LIST_ITEM_RE = /^(\s{0,3})([-*+]|\d+[.)])\s/
+
+// A list is diffed item by item: each item renders on its own as a one-item
+// list (an ordered one keeps its number), so an edited or added bullet shows
+// as that bullet, not the whole list turning into a changed block.
+function splitListItems(block: string): string[] {
+  const lines = block.split('\n')
+  if (!LIST_ITEM_RE.test(lines[0])) return [block]
+  const items: string[][] = []
+  for (const line of lines) {
+    const m = LIST_ITEM_RE.exec(line)
+    if (m && m[1].length === 0) items.push([line])
+    else if (items.length && (m || /^\s/.test(line))) items[items.length - 1].push(line)
+    else return [block]
+  }
+  return items.map((i) => i.join('\n'))
 }
 
 function toWordParts(changes: Change[]): WordPart[] {
@@ -99,9 +117,10 @@ function pairRun(removed: string[], added: string[]): BlockEntry[] {
   let i = 0
   let j = 0
   while (i < removed.length && j < added.length) {
-    const words = wordDiff(removed[i], added[j])
+    const { marker, a, b } = commonMarker(removed[i], added[j])
+    const words = wordDiff(a, b)
     if (similarity(words) >= PAIR_THRESHOLD) {
-      out.push({ kind: 'changed', old: removed[i], new: added[j], words })
+      out.push({ kind: 'changed', old: removed[i], new: added[j], words, marker })
       i++
       j++
     } else if (removed.length - i >= added.length - j) {
@@ -113,6 +132,15 @@ function pairRun(removed: string[], added: string[]): BlockEntry[] {
   while (i < removed.length) out.push({ kind: 'removed', text: removed[i++] })
   while (j < added.length) out.push({ kind: 'added', text: added[j++] })
   return out
+}
+
+// Two versions of the same list item: diff the text after the bullet, and
+// hand the bullet back so the view can draw it as a bullet.
+function commonMarker(a: string, b: string): { marker?: string; a: string; b: string } {
+  const ma = LIST_ITEM_RE.exec(a)
+  const mb = LIST_ITEM_RE.exec(b)
+  if (!ma || !mb || ma[2] !== mb[2]) return { a, b }
+  return { marker: ma[2], a: a.slice(ma[0].length), b: b.slice(mb[0].length) }
 }
 
 export function diffBlocks(oldBody: string, newBody: string): BlockEntry[] {
