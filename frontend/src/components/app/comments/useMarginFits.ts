@@ -1,8 +1,9 @@
 import { useEffect, useState, type RefObject } from 'react'
 
-// Reading column (52rem) + gap + margin (18rem) + gutters. Below this the
+// Reading column (46rem) + gap + margin (17rem) + gutters: fits a 1366px laptop
+// with the sidebar open. Below this the
 // margin would squeeze the text, so comments fall back to the side sheet.
-const MIN_WIDTH_REM = 52 + 1.5 + 18 + 1.5
+const MIN_WIDTH_REM = 46 + 1.5 + 17 + 1.5
 
 // True when the scroller is wide enough for a comment margin beside the text
 // and the pointer is fine: on touch, threads open in the sheet instead.

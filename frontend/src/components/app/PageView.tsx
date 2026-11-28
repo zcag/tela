@@ -888,7 +888,7 @@ function PageViewer({
         className="flex-1 overflow-y-auto overflow-x-clip min-h-0 pointer-coarse:overflow-visible"
       >
         <div className={cn(marginOn && 'flex items-start justify-center gap-[var(--space-6)] pr-[var(--space-6)]')}>
-        <div className={cn(PAGE_CONTENT_CLASS, marginOn && 'max-w-[52rem] mx-0 min-w-0 flex-1')}>
+        <div className={cn(PAGE_CONTENT_CLASS, marginOn && 'max-w-[46rem] mx-0 min-w-0 flex-1')}>
         <WikilinkHoverPreview containerRef={contentRef} />
         <SummaryTitle
           summary={summary}
@@ -951,7 +951,7 @@ function PageViewer({
         <LocalGraphCard pageId={page.id} />
         </div>
         {marginOn && me.data ? (
-          <div className="w-[18rem] shrink-0 pt-[var(--space-7)]">
+          <div className="w-[17rem] shrink-0 pt-[var(--space-7)]">
             <CommentMargin
               contentEl={readerContentEl}
               threads={commentThreads ?? []}
