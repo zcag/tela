@@ -87,7 +87,7 @@ func renderSchema(tm team, issues []issue) string {
 
 	open := map[string]bool{}
 	for _, is := range issues {
-		if is.Project != nil && is.Project.Name != "" && is.State.Type != "completed" && is.State.Type != "canceled" {
+		if is.Project != nil && is.Project.Name != "" && !closedState(is.State.Type) {
 			open[is.Project.Name] = true
 		}
 	}

@@ -174,8 +174,8 @@ func (c *Connector) HasChanges(ctx context.Context, src core.Source, fromRef str
 }
 
 // trackerIssues maps Linear issues onto the shared current-state model using
-// Linear's workflow state types (completed/canceled = done, started = in
-// flight); blocked has no state type, so it is matched by name like Jira.
+// Linear's workflow state types (closedState = done, started = in flight);
+// blocked has no state type, so it is matched by name like Jira.
 func trackerIssues(issues []issue) []tracker.Issue {
 	out := make([]tracker.Issue, 0, len(issues))
 	for _, is := range issues {
@@ -184,7 +184,7 @@ func trackerIssues(issues []issue) []tracker.Issue {
 			Key:      is.Identifier,
 			Summary:  is.Title,
 			Status:   is.State.Name,
-			Done:     is.State.Type == "completed" || is.State.Type == "canceled",
+			Done:     closedState(is.State.Type),
 			Blocked:  blocked,
 			InFlight: !blocked && is.State.Type == "started",
 			Created:  is.CreatedAt,
@@ -196,4 +196,9 @@ func trackerIssues(issues []issue) []tracker.Issue {
 		out = append(out, t)
 	}
 	return out
+}
+
+// closedState reports a workflow state type that ends an issue.
+func closedState(t string) bool {
+	return t == "completed" || t == "canceled" || t == "duplicate"
 }

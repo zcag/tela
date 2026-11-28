@@ -23,7 +23,7 @@ type client struct {
 // Personal API keys (lin_api_...) go in the Authorization header as-is; an
 // OAuth access token is a Bearer token.
 func newClient(endpoint, key string) *client {
-	c := &client{endpoint: endpoint, http: &http.Client{Timeout: 30 * time.Second}, pageN: 50}
+	c := &client{endpoint: endpoint, http: &http.Client{Timeout: 30 * time.Second}, pageN: 25}
 	switch {
 	case key == "":
 	case strings.HasPrefix(key, "lin_api_"):
@@ -76,8 +76,8 @@ type issue struct {
 const issueFields = `identifier title description createdAt updatedAt priorityLabel estimate
   state { name type } assignee { name } creator { name } project { name }
   cycle { number name } parent { identifier title }
-  labels(first: 50) { nodes { name } }
-  comments(first: 50) { nodes { body createdAt user { name } } }`
+  labels(first: 20) { nodes { name } }
+  comments(first: 20) { nodes { body createdAt user { name } } }`
 
 const issuesQuery = `query Issues($filter: IssueFilter, $first: Int!, $after: String) {
   issues(filter: $filter, first: $first, after: $after, orderBy: updatedAt) {
@@ -91,11 +91,11 @@ const probeQuery = `query Probe($filter: IssueFilter) {
 }`
 
 const teamQuery = `query Team($key: String!) {
-  teams(filter: { key: { eq: $key } }) {
+  teams(first: 1, filter: { key: { eq: $key } }) {
     nodes {
       key name
-      states { nodes { name type position } }
-      labels(first: 250) { nodes { name } }
+      states(first: 50) { nodes { name type position } }
+      labels(first: 100) { nodes { name } }
     }
   }
 }`
