@@ -26,6 +26,12 @@ import {
 } from '../../lib/blocks/calendar-grid'
 import { accentForValue, statLineClass } from '../../lib/blocks/stat-trend'
 import { enhanceTables } from '../../lib/blocks/table-enhance'
+import {
+  COPIED_LABEL,
+  COPIED_RESET_MS,
+  COPY_LABEL,
+  copyCode,
+} from '../../lib/blocks/code-copy'
 import { wikilinkSlug } from '../../lib/markdown/transforms/wikilink'
 import { isExternalUrl } from '../../lib/markdown/link-target'
 import { isSafeUrl } from '../../lib/markdown/remark-safe-links'
@@ -135,11 +141,40 @@ function CodeBlock({ lang, value }: { lang: string | null; value: string }) {
   }
   const langClass = lang ? `language-${lang}` : undefined
   return (
-    <pre className={langClass}>
-      <code className={langClass}>
-        {tree ? tree.children?.map((c, i) => renderHast(c, i)) : value}
-      </code>
-    </pre>
+    <div className="tela-codeblock" data-language={lang ?? undefined}>
+      <div className="tela-codeblock-header">
+        <span className="tela-codeblock-lang">{lang || 'text'}</span>
+        <CopyCodeButton value={value} />
+      </div>
+      <pre className={langClass}>
+        <code className={langClass}>
+          {tree ? tree.children?.map((c, i) => renderHast(c, i)) : value}
+        </code>
+      </pre>
+    </div>
+  )
+}
+
+function CopyCodeButton({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const t = window.setTimeout(() => setCopied(false), COPIED_RESET_MS)
+    return () => window.clearTimeout(t)
+  }, [copied])
+  return (
+    <button
+      type="button"
+      className="tela-codeblock-copy"
+      aria-label="Copy code"
+      data-copied={copied ? 'true' : undefined}
+      onClick={() => {
+        copyCode(value)
+        setCopied(true)
+      }}
+    >
+      {copied ? COPIED_LABEL : COPY_LABEL}
+    </button>
   )
 }
 

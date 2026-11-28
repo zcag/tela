@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { MarkdownView } from './MarkdownView'
 
 // Rendered inside a `.tela-reader` scope (+ a centered article column) so the
@@ -92,6 +93,34 @@ The end.
 
 export const Sample: Story = {
   args: { body: SAMPLE },
+}
+
+const CODE = `\`\`\`bash
+make deploy && curl -s https://example.com/api/version
+\`\`\`
+
+\`\`\`
+plain, no language
+\`\`\`
+`
+
+export const CodeCopy: Story = {
+  args: { body: CODE },
+  play: async ({ canvasElement }) => {
+    let copied = ''
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (t: string) => void (copied = t) },
+    })
+    const canvas = within(canvasElement)
+    await expect(canvas.getByText('bash')).toBeInTheDocument()
+    await expect(canvas.getByText('text')).toBeInTheDocument()
+    const [first] = canvas.getAllByRole('button', { name: 'Copy code' })
+    await userEvent.click(first)
+    await expect(copied).toBe('make deploy && curl -s https://example.com/api/version')
+    await expect(first).toHaveTextContent('Copied')
+    await waitFor(() => expect(first).toHaveTextContent('Copy'), { timeout: 3000 })
+  },
 }
 
 export const Empty: Story = {

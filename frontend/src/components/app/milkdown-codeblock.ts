@@ -1,5 +1,11 @@
 import { $prose } from '@milkdown/kit/utils'
 import { Plugin } from '@milkdown/kit/prose/state'
+import {
+  COPIED_LABEL,
+  COPIED_RESET_MS,
+  COPY_LABEL,
+  copyCode,
+} from '../../lib/blocks/code-copy'
 
 // Code-block chrome: a header bar (language label + copy button) wrapped around
 // each fenced code block. Implemented as a `code_block` nodeView.
@@ -14,8 +20,6 @@ import { Plugin } from '@milkdown/kit/prose/state'
 // (info-string tail) on parse/serialize, so a filename label would silently
 // lose data on save. That needs a code_block schema override; deferred.
 
-const COPY_LABEL = 'Copy'
-const COPIED_LABEL = 'Copied'
 
 export const codeBlockNodeView = $prose(
   () =>
@@ -53,15 +57,14 @@ export const codeBlockNodeView = $prose(
             copyBtn.addEventListener('mousedown', (e) => e.preventDefault())
             copyBtn.addEventListener('click', (e) => {
               e.preventDefault()
-              const text = code.textContent ?? ''
-              void navigator.clipboard?.writeText(text).catch(() => {})
+              copyCode(code.textContent ?? '')
               copyBtn.textContent = COPIED_LABEL
               copyBtn.dataset.copied = 'true'
               window.clearTimeout(resetTimer)
               resetTimer = window.setTimeout(() => {
                 copyBtn.textContent = COPY_LABEL
                 delete copyBtn.dataset.copied
-              }, 1100)
+              }, COPIED_RESET_MS)
             })
 
             header.appendChild(langLabel)
