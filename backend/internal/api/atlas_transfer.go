@@ -53,10 +53,10 @@ func (s *Server) TransferAtlasProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"project": d})
 }
 
-// transferAtlasProjectCore requires the caller to manage the project now AND
-// under the target owner (admin of the target org, or the caller for personal),
-// so a transfer never hands a project to an account the caller couldn't have
-// created it under.
+// transferAtlasProjectCore requires the caller to manage the project now AND to
+// pass, for the target owner, the same gate creating a project there uses
+// (atlasOwnerManageErr: an org admin today, or the caller for personal), so a
+// transfer never hands a project to an owner the caller couldn't create it under.
 func (s *Server) transferAtlasProjectCore(ctx context.Context, u *auth.User, k *auth.APIKey, projectID int64, req transferAtlasProjectRequest) *apiErr {
 	if ae := s.atlasProjectManageErr(ctx, u, projectID); ae != nil {
 		return ae
@@ -70,7 +70,7 @@ func (s *Server) transferAtlasProjectCore(ctx context.Context, u *auth.User, k *
 		target = account{Kind: accountOrg, ID: *req.OrgID}
 	}
 	if ae := s.atlasOwnerManageErr(ctx, u, target.Kind, target.ID); ae != nil {
-		return &apiErr{http.StatusForbidden, "forbidden", "you must be an admin of the target org"}
+		return &apiErr{http.StatusForbidden, "forbidden", "you can only transfer a project to an owner you could create it under"}
 	}
 	sameOwner := proj.OwnerKind == target.Kind && proj.OwnerID == target.ID
 
