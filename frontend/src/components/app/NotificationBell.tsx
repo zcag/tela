@@ -171,6 +171,7 @@ function NotificationRow({ n, onOpen }: { n: NotificationItem; onOpen: () => voi
         <Link
           to="/spaces/$spaceId/pages/$pageId/{-$slug}"
           params={{ spaceId: n.space_id, pageId: n.subject_id, slug: undefined }}
+          search={typeof n.data.thread_id === 'number' ? { comment: n.data.thread_id } : {}}
           onClick={onOpen}
           className={className}
         >

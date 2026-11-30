@@ -23,6 +23,7 @@ import {
 } from '../ui/sheet'
 import { Toggle } from '../ui/toggle'
 import { CommentInput } from './comments/CommentInput'
+import { DraftComposer, type DraftMode, type DraftSubmit } from './comments/DraftComposer'
 import { ThreadCard } from './comments/ThreadCard'
 import { COMMENT_SHORTCUT_LABEL } from '../../lib/comments/selection'
 
@@ -45,6 +46,8 @@ interface CommentsPanelProps {
   canCompose?: boolean
   // Bumped when the selection bubble asks for the composer: remounts it focused.
   composeFocusSignal?: number
+  // Which kind of thread the bubble asked for.
+  composeMode?: DraftMode
   // Thread to open expanded (a highlight that was clicked).
   activeId?: number | null
   onActiveChange?: (id: number | null) => void
@@ -70,6 +73,7 @@ export function CommentsPanel({
   onShowResolvedChange,
   canCompose = true,
   composeFocusSignal = 0,
+  composeMode = 'comment',
   activeId: activeIdProp,
   onActiveChange,
   surface = 'editor',
@@ -82,6 +86,10 @@ export function CommentsPanel({
   const applySuggestion = useApplySuggestion(pageId)
   const [localActive, setLocalActive] = useState<number | null>(null)
   const activeId = activeIdProp !== undefined ? activeIdProp : localActive
+  // Cancel hides the composer for this selection; a new selection or another
+  // Comment click brings it back.
+  const composerKey = `${composeFocusSignal}:${composeMode}:${anchorPreview ?? ''}`
+  const [dismissed, setDismissed] = useState<string | null>(null)
   const setActive = onActiveChange ?? setLocalActive
 
   // A thread opened from its highlight is brought into view in the list.
@@ -118,11 +126,12 @@ export function CommentsPanel({
     },
   }
 
-  async function createRoot(body: string) {
+  async function createRoot({ body, suggestion }: DraftSubmit) {
     const anchor = captureAnchor()
     if (!anchor) throw new Error('Select a passage in the page first.')
     await createComment.mutateAsync({
       body,
+      suggestion,
       anchor_prefix: anchor.prefix,
       anchor_exact: anchor.exact,
       anchor_suffix: anchor.suffix,
@@ -156,18 +165,15 @@ export function CommentsPanel({
         </SheetHeader>
 
         <SheetBody className="flex flex-col gap-[var(--space-3)]">
-          {canCompose && hasSelection && anchorPreview ? (
-            <div className="flex flex-col gap-[var(--space-2)] p-[var(--space-3)] rounded-[var(--radius-md)] border border-[var(--comment-anchor-color)] font-[family-name:var(--font-sans)]">
-              <p className="m-0 pl-[var(--space-2)] border-l-2 border-[var(--comment-anchor-color)] text-[length:var(--text-xs)] text-[var(--text-muted)] line-clamp-3">
-                {anchorPreview}
-              </p>
-              <CommentInput
-                key={composeFocusSignal}
-                autoFocus={composeFocusSignal > 0}
-                spaceId={spaceId}
-                onSubmit={createRoot}
-              />
-            </div>
+          {canCompose && hasSelection && anchorPreview && dismissed !== composerKey ? (
+            <DraftComposer
+              key={composerKey}
+              quote={anchorPreview}
+              initialMode={composeMode}
+              spaceId={spaceId}
+              onSubmit={createRoot}
+              onCancel={() => setDismissed(composerKey)}
+            />
           ) : canCompose ? (
             <div className="flex flex-col gap-[var(--space-2)]">
               <p className="m-0 text-[length:var(--text-xs)] text-[var(--text-muted)] font-[family-name:var(--font-sans)]">

@@ -4,7 +4,7 @@ import { resolveViewAnchors } from '../../../lib/comments/view-anchor'
 import { paintActivePassage } from '../../../lib/comments/active-highlight'
 import { MessageSquarePlus } from 'lucide-react'
 import { Toggle } from '../../ui/toggle'
-import { DraftComposer, type DraftSubmit } from './DraftComposer'
+import { DraftComposer, type DraftMode, type DraftSubmit } from './DraftComposer'
 import { layoutMargin } from './layout'
 import { ThreadCard, type ThreadActions } from './ThreadCard'
 
@@ -13,6 +13,7 @@ import { ThreadCard, type ThreadActions } from './ThreadCard'
 export interface CommentDraft {
   range: Range | null
   preview: string
+  mode?: DraftMode
 }
 
 interface CommentMarginProps extends ThreadActions {
@@ -210,6 +211,8 @@ export function CommentMargin({
       {draft ? (
         <Measured id={DRAFT} onHeight={onHeight} className="absolute inset-x-0 z-10" style={pos(DRAFT)}>
           <DraftComposer
+            key={`${draft.mode ?? 'comment'}:${draft.preview}`}
+            initialMode={draft.mode}
             quote={draft.range ? draft.preview : null}
             spaceId={spaceId}
             draftKey={draft.range ? undefined : `page:${pageId}`}

@@ -59,6 +59,9 @@ export function useCommentHighlights(
     // (no events), so hit-test the click point against the resolved ranges.
     const onClick = (e: MouseEvent) => {
       if (!onCommentClick) return
+      // The end of a drag-to-select is a click too; selecting text over a
+      // highlight must not open its thread.
+      if (!(document.getSelection()?.isCollapsed ?? true)) return
       const caret = document.caretRangeFromPoint?.(e.clientX, e.clientY)
       if (!caret) return
       for (const { id, range } of byThread) {

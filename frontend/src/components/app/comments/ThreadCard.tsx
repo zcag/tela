@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from '../../ui/dropdown-menu'
 import { cn } from '../../../lib/utils'
+import { toast } from '../../ui/toast'
 import { CommentInput } from './CommentInput'
 import { CommentText } from './mentions'
 import { ReactionPicker, Reactions, SuggestionBlock } from './extras'
@@ -52,6 +53,18 @@ function displayName(c: Comment) {
 }
 
 const isOptimistic = (id: number) => id < 0
+
+// The page URL with ?comment=<id>: opening it opens this thread.
+function copyThreadLink(id: number) {
+  const url = new URL(window.location.href)
+  url.search = ''
+  url.hash = ''
+  url.searchParams.set('comment', String(id))
+  void navigator.clipboard
+    .writeText(url.toString())
+    .then(() => toast({ title: 'Link to this thread copied', variant: 'success' }))
+    .catch(() => toast({ title: "Couldn't copy the link", variant: 'destructive' }))
+}
 
 export const ThreadCard = forwardRef<HTMLDivElement, ThreadCardProps>(function ThreadCard(
   {
@@ -203,6 +216,7 @@ interface CommentRowProps {
 }
 
 function CommentRow({ comment, meId, isSpaceOwner, spaceId, onEdit, onDelete, trailing, between, me, onReact, clamp }: CommentRowProps) {
+  const isRoot = comment.parent_id == null
   const [editing, setEditing] = useState(false)
   const pending = isOptimistic(comment.id)
   const canEdit = comment.author_id === meId && !pending
@@ -230,7 +244,7 @@ function CommentRow({ comment, meId, isSpaceOwner, spaceId, onEdit, onDelete, tr
         </span>
         <span className="ml-auto flex items-center">
           <ReactionPicker comment={comment} onReact={onReact} />
-          {canEdit || canDelete ? (
+          {canEdit || canDelete || (isRoot && !pending) ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
@@ -242,6 +256,9 @@ function CommentRow({ comment, meId, isSpaceOwner, spaceId, onEdit, onDelete, tr
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                {isRoot && !pending ? (
+                  <DropdownMenuItem onSelect={() => copyThreadLink(comment.id)}>Copy link to thread</DropdownMenuItem>
+                ) : null}
                 {canEdit ? <DropdownMenuItem onSelect={() => setEditing(true)}>Edit</DropdownMenuItem> : null}
                 {canDelete ? (
                   <DropdownMenuItem onSelect={() => void onDelete(comment.id)}>Delete</DropdownMenuItem>

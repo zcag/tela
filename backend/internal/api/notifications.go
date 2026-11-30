@@ -268,6 +268,10 @@ func (s *Server) notifyCommentMentions(ctx context.Context, actor *auth.User, c 
 	}
 	defer rows.Close()
 	actorID := actor.ID
+	threadID := c.ID
+	if c.ParentID != nil {
+		threadID = *c.ParentID
+	}
 	var out []notificationInput
 	for rows.Next() {
 		var uid int64
@@ -281,7 +285,7 @@ func (s *Server) notifyCommentMentions(ctx context.Context, actor *auth.User, c 
 			SubjectKind: "page",
 			SubjectID:   c.PageID,
 			SpaceID:     &spaceID,
-			Data:        map[string]any{"page_title": title, "actor_username": actor.Username, "snippet": cleanSnippet(c.Body), "comment_id": c.ID},
+			Data:        map[string]any{"page_title": title, "actor_username": actor.Username, "snippet": cleanSnippet(c.Body), "thread_id": threadID},
 			DedupKey:    "mention:comment:" + strconv.FormatInt(c.ID, 10) + ":" + strconv.FormatInt(uid, 10),
 		})
 	}
@@ -412,7 +416,7 @@ func (s *Server) notifySpaceAdded(ctx context.Context, actor *auth.User, addedUs
 // notifyCommentReply tells the author of a root comment that someone replied.
 // Skips self-replies; re-gates the recipient through space_access (they authored
 // a comment there, but access can be revoked). One notification per reply.
-func (s *Server) notifyCommentReply(ctx context.Context, replier *auth.User, pageID, parentAuthorID int64, replyBody string) {
+func (s *Server) notifyCommentReply(ctx context.Context, replier *auth.User, pageID, threadID, parentAuthorID int64, replyBody string) {
 	if parentAuthorID == replier.ID {
 		return
 	}
@@ -438,7 +442,7 @@ func (s *Server) notifyCommentReply(ctx context.Context, replier *auth.User, pag
 		SubjectKind: "page",
 		SubjectID:   pageID,
 		SpaceID:     &spaceID,
-		Data:        map[string]any{"page_title": title, "actor_username": replier.Username, "snippet": cleanSnippet(replyBody)},
+		Data:        map[string]any{"page_title": title, "actor_username": replier.Username, "snippet": cleanSnippet(replyBody), "thread_id": threadID},
 	})
 }
 

@@ -538,7 +538,7 @@ func (s *Server) createCommentCore(ctx context.Context, u *auth.User, k *auth.AP
 	// @-mentioned (best-effort). The replied-to author already hears about it.
 	notified := int64(0)
 	if isReply {
-		s.notifyCommentReply(ctx, u, pageID, parentAuthorID, body)
+		s.notifyCommentReply(ctx, u, pageID, *req.ParentID, parentAuthorID, body)
 		notified = parentAuthorID
 	}
 	s.notifyCommentMentions(ctx, u, c, page.SpaceID, page.Title, notified)

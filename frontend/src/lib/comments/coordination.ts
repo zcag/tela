@@ -12,7 +12,7 @@
 // class via the force-reflow trick so the animation restarts on repeated
 // clicks. No React, no Yjs, no PM.
 
-import { paintActivePassage } from './active-highlight'
+import { paintHighlight } from './active-highlight'
 
 const FLASH_CLASS = 'is-flash'
 const FLASH_MS = 600
@@ -75,7 +75,7 @@ export function scrollAndFlashViewAnchor(threadId: number): boolean {
   const el = range?.startContainer.parentElement
   if (!range || !el) return false
   el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  const clear = paintActivePassage(range)
+  const clear = paintHighlight('tela-comment-flash', range)
   window.setTimeout(() => clear?.(), 1200)
   return true
 }

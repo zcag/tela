@@ -3,6 +3,8 @@ import { MessageSquare, WandSparkles } from 'lucide-react'
 import { cn } from '../../../lib/utils'
 import { CommentInput } from './CommentInput'
 
+export type DraftMode = 'comment' | 'suggest'
+
 export interface DraftSubmit {
   body: string
   suggestion?: string
@@ -17,14 +19,16 @@ export function DraftComposer({
   onSubmit,
   onCancel,
   draftKey,
+  initialMode = 'comment',
 }: {
+  initialMode?: DraftMode
   quote: string | null
   spaceId?: number
   onSubmit: (d: DraftSubmit) => Promise<void>
   onCancel: () => void
   draftKey?: string
 }) {
-  const [mode, setMode] = useState<'comment' | 'suggest'>('comment')
+  const [mode, setMode] = useState<DraftMode>(quote == null ? 'comment' : initialMode)
   const [suggestion, setSuggestion] = useState(quote ?? '')
   const changed = suggestion !== quote && suggestion.trim().length > 0
 

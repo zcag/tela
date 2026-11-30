@@ -23,7 +23,8 @@
   }
   /* The passage of the hovered / selected / being-written comment thread,
      painted over the ordinary comment highlight. */
-  ::highlight(tela-comment-active) {
+  ::highlight(tela-comment-active),
+  ::highlight(tela-comment-flash) {
     background-color: color-mix(in srgb, var(--comment-anchor-color) 45%, transparent);
   }
   /* The add-reaction button stays out of the way until you're on the card
@@ -37,6 +38,24 @@
   @media (pointer: coarse) {
     .tela-react-trigger {
       opacity: 1;
+    }
+  }
+  /* A passage opened from a copied link (?hl=), until the reader clicks. */
+  ::highlight(tela-linked-passage) {
+    background-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  .tela-selection-bubble {
+    animation: tela-bubble-in var(--duration-fast) var(--ease-out);
+  }
+  @keyframes tela-bubble-in {
+    from {
+      opacity: 0;
+      translate: 0 var(--space-1);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tela-selection-bubble {
+      animation: none;
     }
   }
   .tela-comment-mention {
