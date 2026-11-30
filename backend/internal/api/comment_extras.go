@@ -176,10 +176,18 @@ func (s *Server) applySuggestionCore(ctx context.Context, u *auth.User, k *auth.
 		return c, page, &apiErr{http.StatusBadRequest, "bad_request", "this comment has no anchored passage"}
 	}
 	exact := *c.AnchorExact
-	if n := strings.Count(page.Body, exact); n != 1 {
+	// The anchor is what the reader sees; the body is markdown. Replace only when
+	// the passage is unique in BOTH: once in the markdown (so we know which bytes
+	// to swap) and once in the visible text (so that occurrence is the one the
+	// comment is on, not a lookalike elsewhere whose formatting hid it).
+	mdCount := strings.Count(page.Body, exact)
+	shownCount := strings.Count(plainTextLead(page.Body), reWhitespace.ReplaceAllString(strings.TrimSpace(exact), " "))
+	if mdCount != 1 || shownCount != 1 {
 		msg := "the passage is no longer on the page as quoted; apply the change by hand"
-		if n > 1 {
+		if mdCount > 1 || shownCount > 1 {
 			msg = "the passage occurs more than once on the page; apply the change by hand"
+		} else if mdCount == 1 {
+			msg = "the passage spans formatting on the page; apply the change by hand"
 		}
 		return c, page, &apiErr{http.StatusConflict, "suggestion_conflict", msg}
 	}

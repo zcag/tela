@@ -524,6 +524,15 @@ func (s *Server) createCommentCore(ctx context.Context, u *auth.User, k *auth.AP
 	if err != nil {
 		return models.Comment{}, &apiErr{http.StatusInternalServerError, "internal", "create comment failed"}
 	}
+	// Replying to a resolved thread reopens it, as in Docs: an answer nobody
+	// sees in a closed thread is worse than a thread that comes back.
+	if isReply {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE comments SET resolved = 0, resolved_at = NULL, resolved_by = NULL, updated_at = tela_now()
+			 WHERE id = $1 AND resolved = 1`, *req.ParentID); err != nil {
+			return models.Comment{}, &apiErr{http.StatusInternalServerError, "internal", "reopen thread failed"}
+		}
+	}
 	c, err := selectCommentByIDTx(ctx, tx, id)
 	if err != nil {
 		return models.Comment{}, &apiErr{http.StatusInternalServerError, "internal", "fetch created comment failed"}
@@ -687,6 +696,11 @@ func (s *Server) patchCommentCore(ctx context.Context, u *auth.User, k *auth.API
 	}
 	if err := tx.Commit(); err != nil {
 		return models.Comment{}, &apiErr{http.StatusInternalServerError, "internal", "commit failed"}
+	}
+	// A mention added by an edit notifies too; the per-comment dedup key keeps
+	// anyone already mentioned from hearing about it twice.
+	if req.Body != nil {
+		s.notifyCommentMentions(ctx, u, c, page.SpaceID, page.Title, 0)
 	}
 	return c, nil
 }

@@ -243,10 +243,11 @@ func parseCommentMentions(body string) []string {
 	return out
 }
 
-// notifyCommentMentions sends a `mention` notification to each space member
+// notifyCommentMentions sends a `mention` notification to each space editor or
+// owner (comments don't exist for viewers, so neither may their text reach one)
 // named with @username in a comment, except its author and skipUserID (the
 // author of the thread being replied to, who gets a comment_reply instead).
-// One per (comment, user), so an edit can't re-notify.
+// One per (comment, user): editing a comment notifies only the newly mentioned.
 func (s *Server) notifyCommentMentions(ctx context.Context, actor *auth.User, c models.Comment, spaceID int64, title string, skipUserID int64) {
 	names := parseCommentMentions(c.Body)
 	if len(names) == 0 {
@@ -260,7 +261,7 @@ func (s *Server) notifyCommentMentions(ctx context.Context, actor *auth.User, c 
 	}
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT DISTINCT u.id FROM users u
-		  JOIN space_access sa ON sa.user_id = u.id AND sa.space_id = $1
+		  JOIN space_access sa ON sa.user_id = u.id AND sa.space_id = $1 AND sa.role IN ('owner', 'editor')
 		 WHERE u.id <> $2 AND u.id <> $3 AND lower(u.username) IN (`+strings.Join(ph, ",")+`)`, args...)
 	if err != nil {
 		slog.Error("notify comment mentions: resolve recipients", "comment_id", c.ID, "err", err)
