@@ -117,6 +117,10 @@ function pairRun(removed: string[], added: string[]): BlockEntry[] {
   let i = 0
   let j = 0
   while (i < removed.length && j < added.length) {
+    if (isTable(removed[i]) && isTable(added[j])) {
+      out.push({ kind: 'removed', text: removed[i++] }, { kind: 'added', text: added[j++] })
+      continue
+    }
     const { marker, a, b } = commonMarker(removed[i], added[j])
     const words = wordDiff(a, b)
     if (similarity(words) >= PAIR_THRESHOLD) {
@@ -136,15 +140,36 @@ function pairRun(removed: string[], added: string[]): BlockEntry[] {
 
 // Two versions of the same list item: diff the text after the bullet, and
 // hand the bullet back so the view can draw it as a bullet.
-function commonMarker(a: string, b: string): { marker?: string; a: string; b: string } {
-  const ma = LIST_ITEM_RE.exec(a)
-  const mb = LIST_ITEM_RE.exec(b)
-  if (!ma || !mb || ma[2] !== mb[2]) return { a, b }
-  return { marker: ma[2], a: a.slice(ma[0].length), b: b.slice(mb[0].length) }
+const HEADING_RE = /^(#{1,6})\s+/
+
+// Ordered items compare without their number: inserting an item renumbers every
+// later one, which is not a change anybody made to those items.
+function sameMarker(a: string, b: string): boolean {
+  return a === b || (/^\d/.test(a) && /^\d/.test(b))
 }
 
+function commonMarker(a: string, b: string): { marker?: string; a: string; b: string } {
+  const ha = HEADING_RE.exec(a)
+  const hb = HEADING_RE.exec(b)
+  if (ha && hb && ha[1] === hb[1]) return { marker: ha[1], a: a.slice(ha[0].length), b: b.slice(hb[0].length) }
+  const ma = LIST_ITEM_RE.exec(a)
+  const mb = LIST_ITEM_RE.exec(b)
+  if (!ma || !mb || !sameMarker(ma[2], mb[2])) return { a, b }
+  return { marker: mb[2], a: a.slice(ma[0].length), b: b.slice(mb[0].length) }
+}
+
+function blockKey(block: string): string {
+  return block.replace(/^(\s{0,3})\d+([.)])/, '$11$2')
+}
+
+// A table reads badly as a word diff (a wall of pipes); old and new are shown
+// whole instead.
+const isTable = (block: string) => block.trimStart().startsWith('|')
+
 export function diffBlocks(oldBody: string, newBody: string): BlockEntry[] {
-  const parts = diffArrays(splitBlocks(oldBody), splitBlocks(newBody))
+  const parts = diffArrays(splitBlocks(oldBody), splitBlocks(newBody), {
+    comparator: (l: string, r: string) => blockKey(l) === blockKey(r),
+  })
   const out: BlockEntry[] = []
   for (let k = 0; k < parts.length; k++) {
     const p = parts[k]

@@ -121,9 +121,14 @@ export function CommentsPanel({
       await updateComment.mutateAsync({ id, resolved })
     },
     onReact: (id: number, emoji: string) => toggleReaction.mutate({ id, emoji }),
-    onApply: async (id: number) => {
-      await applySuggestion.mutateAsync({ id })
-    },
+    // Applying rewrites the saved page and reloads open editors, the one you
+    // are typing in included; from the editor, Apply is offered in read view.
+    onApply:
+      surface === 'reader'
+        ? async (id: number) => {
+            await applySuggestion.mutateAsync({ id })
+          }
+        : undefined,
   }
 
   async function createRoot({ body, suggestion }: DraftSubmit) {

@@ -33,6 +33,7 @@ export function SelectionBubble({
   const [snap, setSnap] = useState<SelectionSnapshot | null>(null)
   const [rect, setRect] = useState<DOMRect | null>(null)
   const dragging = useRef(false)
+  const snapRef = useRef<SelectionSnapshot | null>(null)
   const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches
   const actionsRef = useRef(actions)
   useEffect(() => {
@@ -43,12 +44,14 @@ export function SelectionBubble({
     if (!root) return
     let settle = 0
     const hide = () => {
+      snapRef.current = null
       setSnap(null)
       setRect(null)
     }
     const sample = () => {
       const s = currentSelection(root)
       if (!s || s.preview.trim().length < MIN_CHARS) return hide()
+      snapRef.current = s
       setSnap(s)
       setRect(s.range.getBoundingClientRect())
     }
@@ -70,12 +73,11 @@ export function SelectionBubble({
       if (!sel || sel.isCollapsed) return hide()
       settle = window.setTimeout(sample, coarse ? 350 : 200)
     }
+    // Follow the selection while scrolling, from the range already captured
+    // (re-reading the selection would re-flatten the page every frame).
     const onScroll = () => {
-      setRect((r) => {
-        if (!r) return r
-        const s = currentSelection(root)
-        return s ? s.range.getBoundingClientRect() : null
-      })
+      const s = snapRef.current
+      if (s) setRect(s.range.getBoundingClientRect())
     }
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === 'KeyM') {
@@ -106,10 +108,12 @@ export function SelectionBubble({
   }, [root, coarse])
 
   if (!show || !snap || !rect || (rect.width === 0 && rect.height === 0)) return null
+  // On touch it sits clear of the selection handles under the text.
   const below = coarse || rect.top < 64
+  const gap = coarse ? 28 : 8
   const style: React.CSSProperties = {
     left: Math.min(Math.max(8, rect.left + rect.width / 2), window.innerWidth - 8),
-    top: below ? rect.bottom + 8 : rect.top - 8,
+    top: below ? rect.bottom + gap : rect.top - gap,
     transform: below ? 'translateX(-50%)' : 'translate(-50%, -100%)',
   }
   const run = (fn?: (s: SelectionSnapshot) => void) => () => {

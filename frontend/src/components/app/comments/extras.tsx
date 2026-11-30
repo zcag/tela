@@ -59,6 +59,8 @@ export function SuggestionBlock({
         <span className="text-[length:var(--text-xs)] text-[var(--accent-positive-fg)]">
           Applied by {root.suggestion_applied_by_username ?? 'someone'} · {relativeTimeFromSqlite(root.suggestion_applied_at!)}
         </span>
+      ) : !onApply && root.id > 0 && !root.resolved ? (
+        <span className="text-[length:var(--text-xs)] text-[var(--text-muted)]">Apply it from the read view.</span>
       ) : onApply && root.id > 0 ? (
         <div className="flex items-center gap-[var(--space-2)]">
           <Button type="button" size="sm" variant="primary" disabled={busy} onClick={() => void apply()}>

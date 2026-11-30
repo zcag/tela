@@ -30,7 +30,8 @@ export function DraftComposer({
 }) {
   const [mode, setMode] = useState<DraftMode>(quote == null ? 'comment' : initialMode)
   const [suggestion, setSuggestion] = useState(quote ?? '')
-  const changed = suggestion !== quote && suggestion.trim().length > 0
+  // Emptying the passage suggests deleting it.
+  const changed = suggestion !== quote
 
   return (
     <div
@@ -99,6 +100,7 @@ export function DraftComposer({
         onSubmit={async (body) => {
           if (mode === 'suggest') {
             if (!changed) throw new Error('Change the text to suggest an edit.')
+            if (!suggestion.trim() && !body) throw new Error('Say why it should go.')
             await onSubmit({ body, suggestion })
           } else await onSubmit({ body })
         }}

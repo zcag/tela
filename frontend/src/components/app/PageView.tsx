@@ -529,6 +529,10 @@ function PageViewer({
   // for one about the whole page.
   const [draft, setDraft] = useState<SelectionSnapshot | 'page' | null>(null)
   const [draftMode, setDraftMode] = useState<DraftMode>('comment')
+  const marginDraft = useMemo(
+    () => (draft === 'page' ? { range: null, preview: '' } : draft ? { ...draft, mode: draftMode } : null),
+    [draft, draftMode],
+  )
   const [composeSignal, setComposeSignal] = useState(0)
   const meForComments = me.data ?? { id: 0, username: '' }
   const createComment = useCreateComment(page.id, meForComments)
@@ -1006,7 +1010,8 @@ function PageViewer({
                 setDraft(null)
                 setActiveThread(id)
               }}
-              draft={draft === 'page' ? { range: null, preview: '' } : draft ? { ...draft, mode: draftMode } : null}
+              draft={marginDraft}
+              loadState={commentsQuery.isLoading ? 'loading' : commentsQuery.isError ? 'error' : 'ready'}
               onDraftSubmit={submitDraft}
               onDraftCancel={() => setDraft(null)}
               onStartPageComment={() => {

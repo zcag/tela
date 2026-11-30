@@ -25,6 +25,8 @@ export interface DiffViewerProps {
   pageId?: number
 }
 
+let lastMode: DiffMode | null = null
+
 const BLOCK_CONTEXT = 1
 const LINE_CONTEXT = 3
 
@@ -36,7 +38,12 @@ export function DiffViewer({
   defaultMode = 'rendered',
   pageId,
 }: DiffViewerProps) {
-  const [mode, setMode] = useState<DiffMode>(defaultMode)
+  // The view you picked carries over as you click through revisions.
+  const [mode, setModeState] = useState<DiffMode>(() => lastMode ?? defaultMode)
+  const setMode = (m: DiffMode) => {
+    lastMode = m
+    setModeState(m)
+  }
   const blocks = useMemo(() => diffBlocks(oldBody, newBody), [oldBody, newBody])
   const stats = useMemo(() => blockStats(blocks), [blocks])
   const lines = useMemo(
@@ -201,8 +208,13 @@ function RenderedDiff({ entries, pageId }: { entries: BlockEntry[]; pageId?: num
           )}
         >
           {e.kind === 'changed' ? (
-            <p className="m-0 py-[var(--space-2)] flex gap-[var(--space-2)] whitespace-pre-wrap break-words text-[length:var(--text-base)] leading-[var(--leading-relaxed)] text-[var(--text-primary)] font-[family-name:var(--font-sans)]">
-              {e.marker ? (
+            <p
+              className={cn(
+                'm-0 py-[var(--space-2)] flex gap-[var(--space-2)] whitespace-pre-wrap break-words leading-[var(--leading-relaxed)] text-[var(--text-primary)] font-[family-name:var(--font-sans)]',
+                e.marker?.startsWith('#') ? 'text-[length:var(--text-xl)] font-semibold' : 'text-[length:var(--text-base)]',
+              )}
+            >
+              {e.marker && !e.marker.startsWith('#') ? (
                 <span aria-hidden className="shrink-0 min-w-[var(--space-4)] text-[var(--text-muted)]">
                   {/^\d/.test(e.marker) ? e.marker : '•'}
                 </span>

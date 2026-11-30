@@ -27,6 +27,7 @@ interface CommentMarginProps extends ThreadActions {
   onDraftSubmit: (d: DraftSubmit) => Promise<void>
   onDraftCancel: () => void
   onStartPageComment: () => void
+  loadState?: 'loading' | 'error' | 'ready'
   meId: number
   meUsername: string
   isSpaceOwner: boolean
@@ -52,6 +53,7 @@ export function CommentMargin({
   onDraftSubmit,
   onDraftCancel,
   onStartPageComment,
+  loadState = 'ready',
   meId,
   meUsername,
   isSpaceOwner,
@@ -72,12 +74,26 @@ export function CommentMargin({
   const resolvedCount = threads.length - openCount
 
   // Re-measure whenever the reading column reflows (images load, window
-  // resizes, the body re-renders).
+  // resizes) or its text is re-rendered: a re-render with the same height
+  // (an applied suggestion) replaces the text nodes the ranges pointed into.
   useEffect(() => {
     if (!contentEl) return
-    const ro = new ResizeObserver(() => setTick((n) => n + 1))
+    let raf = 0
+    const bump = () => {
+      if (!raf) raf = requestAnimationFrame(() => {
+        raf = 0
+        setTick((n) => n + 1)
+      })
+    }
+    const ro = new ResizeObserver(bump)
     ro.observe(contentEl)
-    return () => ro.disconnect()
+    const mo = new MutationObserver(bump)
+    mo.observe(contentEl, { childList: true, subtree: true, characterData: true })
+    return () => {
+      ro.disconnect()
+      mo.disconnect()
+      if (raf) cancelAnimationFrame(raf)
+    }
   }, [contentEl])
 
   const ranges = useMemo(() => {
@@ -100,17 +116,22 @@ export function CommentMargin({
         last = Math.max(last, top)
       }
     }
-    // Page-level threads lead the margin; threads whose passage is gone queue
-    // up after the last placed one.
+    // Page-level threads lead the margin (a new one first of them); threads
+    // whose passage is gone queue up after the last placed one.
     for (const t of visible)
       if (!ranges.has(t.root.id)) next[String(t.root.id)] = t.root.anchor_exact ? last + 1 : 1
-    if (draft) next[DRAFT] = draft.range ? draft.range.getBoundingClientRect().top - origin : 1
+    if (draft) next[DRAFT] = draft.range ? draft.range.getBoundingClientRect().top - origin : 0.5
+    // Nothing sits under the header row.
+    const floor = (heights[HEADER] ?? 24) + GAP
+    for (const k of Object.keys(next)) if (k !== HEADER) next[k] = Math.max(next[k], floor)
     setWants(next)
-  }, [ranges, visible, draft, tick])
+  }, [ranges, visible, draft, tick, heights])
 
   const placed = useMemo(() => {
     const items = Object.entries(wants).map(([id, want]) => ({ id, want, height: heights[id] ?? 80 }))
-    const focus = draft ? DRAFT : activeId != null ? String(activeId) : null
+    // A page-level draft takes the top spot by order; making it the focus
+    // would push the threads above it out of view.
+    const focus = draft?.range ? DRAFT : !draft && activeId != null ? String(activeId) : null
     return layoutMargin(items, focus, GAP)
   }, [wants, heights, activeId, draft])
 
@@ -127,9 +148,10 @@ export function CommentMargin({
   // passage into view: reviewing a page's comments without the mouse.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.altKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
+      if (!e.altKey || e.defaultPrevented || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
       const t = e.target as HTMLElement | null
       if (t?.closest('input, textarea, [contenteditable="true"]')) return
+      if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')) return
       const order = visible
         .map((th) => ({ id: th.root.id, want: wants[String(th.root.id)] ?? Infinity }))
         .sort((a, b) => a.want - b.want)
@@ -139,7 +161,12 @@ export function CommentMargin({
       const next = e.key === 'ArrowDown' ? (i + 1) % order.length : i <= 0 ? order.length - 1 : i - 1
       const id = order[next].id
       onActivate(id)
-      ranges.get(id)?.startContainer.parentElement?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      const passage = ranges.get(id)?.startContainer.parentElement
+      if (passage) passage.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      else
+        document
+          .querySelector(`.tela-thread-card[data-comment-thread-id="${id}"]`)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
@@ -162,7 +189,13 @@ export function CommentMargin({
         className="absolute inset-x-0 flex items-center justify-between gap-[var(--space-2)] text-[length:var(--text-xs)] text-[var(--text-muted)]"
       >
         <span title="Select text to comment on it. Alt+Up/Down moves between threads.">
-          {openCount === 0 ? 'No open comments' : `${openCount} open`}
+          {loadState === 'loading'
+            ? 'Loading comments…'
+            : loadState === 'error'
+              ? "Couldn't load comments"
+              : openCount === 0
+                ? 'No open comments'
+                : `${openCount} open`}
         </span>
         <span className="flex items-center gap-[var(--space-1)]">
           {resolvedCount > 0 ? (
@@ -215,7 +248,7 @@ export function CommentMargin({
             initialMode={draft.mode}
             quote={draft.range ? draft.preview : null}
             spaceId={spaceId}
-            draftKey={draft.range ? undefined : `page:${pageId}`}
+            draftKey={draft.range ? `passage:${pageId}:${draft.preview.slice(0, 120)}` : `page:${pageId}`}
             onSubmit={onDraftSubmit}
             onCancel={onDraftCancel}
           />

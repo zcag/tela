@@ -1,8 +1,10 @@
 import { forwardRef, useState } from 'react'
 import { Bot, Check, MoreHorizontal, RotateCcw } from 'lucide-react'
 import type { Comment, CommentThread } from '../../../lib/comments/use-comments'
+import { ApiError } from '../../../lib/api'
 import { relativeTimeFromSqlite } from '../../../lib/relativeTime'
 import { Avatar, type AvatarTone } from '../../ui/avatar'
+import { Button } from '../../ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -217,6 +219,19 @@ interface CommentRowProps {
 
 function CommentRow({ comment, meId, isSpaceOwner, spaceId, onEdit, onDelete, trailing, between, me, onReact, clamp }: CommentRowProps) {
   const isRoot = comment.parent_id == null
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  async function doDelete() {
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      await onDelete(comment.id)
+    } catch (err) {
+      setDeleteError(err instanceof ApiError ? err.message : 'Could not delete. Try again.')
+      setDeleting(false)
+    }
+  }
   const [editing, setEditing] = useState(false)
   const pending = isOptimistic(comment.id)
   const canEdit = comment.author_id === meId && !pending
@@ -261,7 +276,7 @@ function CommentRow({ comment, meId, isSpaceOwner, spaceId, onEdit, onDelete, tr
                 ) : null}
                 {canEdit ? <DropdownMenuItem onSelect={() => setEditing(true)}>Edit</DropdownMenuItem> : null}
                 {canDelete ? (
-                  <DropdownMenuItem onSelect={() => void onDelete(comment.id)}>Delete</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setConfirmDelete(true)}>Delete</DropdownMenuItem>
                 ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
@@ -288,6 +303,19 @@ function CommentRow({ comment, meId, isSpaceOwner, spaceId, onEdit, onDelete, tr
       ) : null}
       {between}
       <Reactions comment={comment} me={me} onReact={onReact} />
+      {confirmDelete ? (
+        <div role="alertdialog" aria-label="Confirm delete" className="flex flex-wrap items-center gap-[var(--space-2)] rounded-[var(--radius-sm)] bg-[var(--accent-negative-soft)] px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-xs)]">
+          <span className="mr-auto text-[var(--accent-negative-fg)]">
+            {deleteError ?? (isRoot ? 'Delete this thread and its replies?' : 'Delete this reply?')}
+          </span>
+          <Button type="button" size="sm" variant="ghost" disabled={deleting} onClick={() => { setConfirmDelete(false); setDeleteError(null) }}>
+            Keep
+          </Button>
+          <Button type="button" size="sm" variant="danger" disabled={deleting} onClick={() => void doDelete()}>
+            {deleting ? 'Deleting…' : 'Delete'}
+          </Button>
+        </div>
+      ) : null}
     </div>
   )
 }

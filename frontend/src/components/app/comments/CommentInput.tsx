@@ -72,6 +72,8 @@ export function CommentInput({
   const [focused, setFocused] = useState(!!autoFocus)
   const [caret, setCaret] = useState(0)
   const [pick, setPick] = useState(0)
+  // Esc closes the mention list for the @-token being typed, not the comment.
+  const [pickerClosedAt, setPickerClosedAt] = useState<number | null>(null)
   const ref = useRef<HTMLTextAreaElement>(null)
   const people = useMentionables(spaceId)
 
@@ -85,14 +87,10 @@ export function CommentInput({
     el.style.height = `${el.scrollHeight}px`
   }, [body, focused])
 
-  const query = focused ? mentionQuery(body, caret) : null
+  const raw = focused ? mentionQuery(body, caret) : null
+  const query = raw && raw.start !== pickerClosedAt ? raw : null
   const suggestions = useMemo(
-    () =>
-      query
-        ? people
-            .filter((p) => p.username.toLowerCase().startsWith(query.q) || p.label.toLowerCase().includes(query.q))
-            .slice(0, 6)
-        : [],
+    () => (query ? people.filter((p) => p.username.toLowerCase().startsWith(query.q)).slice(0, 6) : []),
     [people, query],
   )
 
@@ -128,7 +126,18 @@ export function CommentInput({
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault()
+      void submit()
+      return
+    }
     if (suggestions.length) {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setPickerClosedAt(query?.start ?? null)
+        return
+      }
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
         setPick((i) => (i + (e.key === 'ArrowDown' ? 1 : suggestions.length - 1)) % suggestions.length)
@@ -140,13 +149,11 @@ export function CommentInput({
         return
       }
     }
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-      e.preventDefault()
-      void submit()
-    } else if (e.key === 'Escape') {
+    // Esc leaves the box and keeps what you wrote (and its saved draft);
+    // the Cancel button is the one that throws it away.
+    if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
-      setBody('')
       setFocused(false)
       ref.current?.blur()
       onCancel?.()
@@ -205,8 +212,7 @@ export function CommentInput({
                 i === pick ? 'bg-[var(--surface-2)]' : '',
               )}
             >
-              <span className="text-[var(--text-primary)]">{p.label}</span>
-              <span className="text-[length:var(--text-xs)] text-[var(--text-muted)]">@{p.username}</span>
+              <span className="text-[var(--text-primary)]">@{p.username}</span>
             </li>
           ))}
         </ul>

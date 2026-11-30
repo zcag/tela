@@ -54,6 +54,25 @@ describe('diffBlocks', () => {
   })
 })
 
+describe('diffBlocks review fixes', () => {
+  it('does not count renumbered ordered items as changed, and shows the new numbers', () => {
+    const d = diffBlocks('1. a\n2. b\n3. c\n', '1. a\n2. new\n3. b\n4. c\n')
+    expect(d.map((e) => e.kind)).toEqual(['same', 'added', 'same', 'same'])
+    expect(d.map((e) => (e.kind === 'same' ? e.text : ''))).toEqual(['1. a', '', '3. b', '4. c'])
+  })
+  it('diffs a retitled heading as a heading', () => {
+    const d = diffBlocks('## Deploy steps\n', '## Release steps\n')
+    const e = d[0]
+    if (e.kind !== 'changed') throw new Error('expected changed')
+    expect(e.marker).toBe('##')
+    expect(e.words.map((w) => w.text).join('')).not.toContain('#')
+  })
+  it('shows an edited table as old and new, not a word diff', () => {
+    const d = diffBlocks('| a | b |\n|---|---|\n| 1 | 2 |\n', '| a | b |\n|---|---|\n| 1 | 3 |\n')
+    expect(d.map((e) => e.kind)).toEqual(['removed', 'added'])
+  })
+})
+
 describe('diffSourceLines', () => {
   it('numbers lines and word-highlights a paired edit', () => {
     const d = diffSourceLines('x\nhello world\ny\n', 'x\nhello there world\ny\n')
