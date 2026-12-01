@@ -5,14 +5,7 @@ import {
   scrollAndFlashPanelThread,
   scrollAndFlashViewAnchor,
 } from '../../lib/comments/coordination'
-import {
-  useComments,
-  useCreateComment,
-  useApplySuggestion,
-  useDeleteComment,
-  useToggleReaction,
-  useUpdateComment,
-} from '../../lib/comments/use-comments'
+import { useComments } from '../../lib/comments/use-comments'
 import {
   Sheet,
   SheetBody,
@@ -25,6 +18,7 @@ import { Toggle } from '../ui/toggle'
 import { CommentInput } from './comments/CommentInput'
 import { DraftComposer, type DraftMode, type DraftSubmit } from './comments/DraftComposer'
 import { ThreadCard } from './comments/ThreadCard'
+import { useThreadActions } from './comments/useThreadActions'
 import { COMMENT_SHORTCUT_LABEL } from '../../lib/comments/selection'
 
 interface CommentsPanelProps {
@@ -79,11 +73,7 @@ export function CommentsPanel({
   surface = 'editor',
 }: CommentsPanelProps) {
   const commentsQuery = useComments({ pageId })
-  const createComment = useCreateComment(pageId, me)
-  const updateComment = useUpdateComment(pageId)
-  const deleteComment = useDeleteComment(pageId)
-  const toggleReaction = useToggleReaction(pageId, me)
-  const applySuggestion = useApplySuggestion(pageId)
+  const { createComment, ...actions } = useThreadActions(pageId, me, surface === 'reader')
   const [localActive, setLocalActive] = useState<number | null>(null)
   const activeId = activeIdProp !== undefined ? activeIdProp : localActive
   // Cancel hides the composer for this selection; a new selection or another
@@ -106,30 +96,6 @@ export function CommentsPanel({
     () => [...threads.filter((t) => showResolved || !t.root.resolved)].reverse(),
     [threads, showResolved],
   )
-
-  const actions = {
-    onReply: async (rootId: number, body: string) => {
-      await createComment.mutateAsync({ body, parent_id: rootId })
-    },
-    onEdit: async (id: number, body: string) => {
-      await updateComment.mutateAsync({ id, body })
-    },
-    onDelete: async (id: number) => {
-      await deleteComment.mutateAsync({ id })
-    },
-    onToggleResolved: async (id: number, resolved: boolean) => {
-      await updateComment.mutateAsync({ id, resolved })
-    },
-    onReact: (id: number, emoji: string) => toggleReaction.mutate({ id, emoji }),
-    // Applying rewrites the saved page and reloads open editors, the one you
-    // are typing in included; from the editor, Apply is offered in read view.
-    onApply:
-      surface === 'reader'
-        ? async (id: number, force?: boolean) => {
-            await applySuggestion.mutateAsync({ id, force })
-          }
-        : undefined,
-  }
 
   async function createRoot({ body, suggestion }: DraftSubmit) {
     const anchor = captureAnchor()

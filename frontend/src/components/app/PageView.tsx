@@ -52,13 +52,11 @@ import { scrollAndFlashPanelThread, scrollAndFlashViewAnchor } from '../../lib/c
 import { useReaderCommentAnchor } from '../../lib/comments/useReaderCommentAnchor'
 import {
   useComments,
-  useCreateComment,
-  useApplySuggestion,
-  useDeleteComment,
-  useToggleReaction,
-  useUpdateComment,
 } from '../../lib/comments/use-comments'
-import { CommentMargin } from './comments/CommentMargin'
+import { CommentMargin, type CommentDraft } from './comments/CommentMargin'
+import { useThreadActions } from './comments/useThreadActions'
+import { useMarginHidden } from './comments/useMarginHidden'
+import { CommentsToggle } from './comments/CommentsToggle'
 import type { DraftMode, DraftSubmit } from './comments/DraftComposer'
 import { markLinkedPassage } from '../../lib/comments/linked-passage'
 import { SelectionBubble } from './comments/SelectionBubble'
@@ -522,7 +520,7 @@ function PageViewer({
   // Comments live in a margin beside the text when the window has room for
   // one (and a mouse); otherwise in the side sheet.
   const marginFits = useMarginFits(contentRef)
-  const [marginHidden, setMarginHidden] = useState(false)
+  const [marginHidden, setMarginHidden] = useMarginHidden()
   const marginOn = commentsEnabled && marginFits && !marginHidden && me.data != null
   const [activeThread, setActiveThread] = useState<number | null>(null)
   // A thread being written in the margin: on a selected passage, or 'page'
@@ -535,32 +533,7 @@ function PageViewer({
   )
   const [composeSignal, setComposeSignal] = useState(0)
   const meForComments = me.data ?? { id: 0, username: '' }
-  const createComment = useCreateComment(page.id, meForComments)
-  const updateComment = useUpdateComment(page.id)
-  const deleteComment = useDeleteComment(page.id)
-  const toggleReaction = useToggleReaction(page.id, meForComments)
-  const applySuggestion = useApplySuggestion(page.id)
-  const threadActions = useMemo(
-    () => ({
-      onReply: async (rootId: number, body: string) => {
-        await createComment.mutateAsync({ body, parent_id: rootId })
-      },
-      onEdit: async (id: number, body: string) => {
-        await updateComment.mutateAsync({ id, body })
-      },
-      onDelete: async (id: number) => {
-        await deleteComment.mutateAsync({ id })
-      },
-      onToggleResolved: async (id: number, resolved: boolean) => {
-        await updateComment.mutateAsync({ id, resolved })
-      },
-      onReact: (id: number, emoji: string) => toggleReaction.mutate({ id, emoji }),
-      onApply: async (id: number, force?: boolean) => {
-        await applySuggestion.mutateAsync({ id, force })
-      },
-    }),
-    [createComment, updateComment, deleteComment, toggleReaction, applySuggestion],
-  )
+  const { createComment, ...threadActions } = useThreadActions(page.id, meForComments, true)
   const startComment = useCallback(
     (snap: SelectionSnapshot, mode: DraftMode = 'comment') => {
       setDraftMode(mode)
@@ -574,7 +547,7 @@ function PageViewer({
       setCommentsOpen(true)
       setComposeSignal((n) => n + 1)
     },
-    [marginFits],
+    [marginFits, setMarginHidden],
   )
   const copyPassageLink = useCallback((snap: SelectionSnapshot) => {
     const url = new URL(window.location.href)
@@ -629,7 +602,7 @@ function PageViewer({
       setGraphOpen(false)
       setCommentsOpen(true)
     },
-    [marginFits],
+    [marginFits, setMarginHidden],
   )
   useEffect(() => {
     if (!linkedThread || !commentThreads || openedLinkedThread.current === linkedThread) return
@@ -662,7 +635,7 @@ function PageViewer({
     }
     setGraphOpen(false)
     setCommentsOpen(true)
-  }, [marginFits])
+  }, [marginFits, setMarginHidden])
   const openGraph = useCallback(() => {
     handleCommentsOpenChange(false)
     setGraphOpen(true)
@@ -782,21 +755,11 @@ function PageViewer({
             {roleResolved ? <FavoriteStar pageId={page.id} /> : null}
             {roleResolved ? <FollowButton id={page.id} /> : null}
             {commentsEnabled ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-label="Comments"
+              <CommentsToggle
+                openCount={openThreadCount}
+                margin={marginFits ? (marginOn ? 'shown' : 'hidden') : null}
                 onClick={openComments}
-                className="h-[var(--space-8)] px-[var(--space-3)]"
-              >
-                <MessageSquare width={16} height={16} />
-                {openThreadCount != null ? (
-                  <span>Comments ({openThreadCount})</span>
-                ) : (
-                  <span>Comments</span>
-                )}
-              </Button>
+              />
             ) : null}
             {roleResolved ? (
               <Button
@@ -999,7 +962,7 @@ function PageViewer({
         <LocalGraphCard pageId={page.id} />
         </div>
         {marginOn && me.data ? (
-          <div className="w-[17rem] shrink-0 pt-[var(--space-7)]">
+          <div className="w-[17rem] shrink-0 self-stretch pt-[var(--space-5)]">
             <CommentMargin
               contentEl={readerContentEl}
               threads={commentThreads ?? []}
@@ -1387,35 +1350,6 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
   const [shareOpen, setShareOpen] = useState(false)
   const [selectionEmpty, setSelectionEmpty] = useState(true)
   const [selectionPreview, setSelectionPreview] = useState('')
-  const handleViewReady = useCallback((view: EditorView | null) => {
-    editorViewRef.current = view
-  }, [])
-  // The side panels are mutually exclusive; one handler each, shared by the
-  // header bar and the compact "•••" menu (mirrors PageViewer).
-  // Bumped by the bubble's Comment button so the composer takes focus; the
-  // header button resets it, opening the panel without moving focus.
-  const [composeFocus, setComposeFocus] = useState(0)
-  const openComments = useCallback(() => {
-    setGraphOpen(false)
-    setCommentsOpen(true)
-    setComposeFocus(0)
-  }, [])
-  const commentOnSelection = useCallback(() => {
-    setGraphOpen(false)
-    setCommentsOpen(true)
-    setComposeFocus((n) => n + 1)
-  }, [])
-  const openGraph = useCallback(() => {
-    setCommentsOpen(false)
-    setGraphOpen(true)
-  }, [])
-  const handleSelectionChange = useCallback(
-    ({ isEmpty, text }: { isEmpty: boolean; text: string }) => {
-      setSelectionEmpty(isEmpty)
-      setSelectionPreview(text)
-    },
-    [],
-  )
   const captureCurrentAnchor = useCallback((): CommentAnchor | null => {
     const view = editorViewRef.current
     if (!view) return null
@@ -1427,6 +1361,54 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
       return null
     }
   }, [])
+  const [editorDom, setEditorDom] = useState<HTMLElement | null>(null)
+  const handleViewReady = useCallback((view: EditorView | null) => {
+    editorViewRef.current = view
+    setEditorDom(view?.dom ?? null)
+  }, [])
+  const marginFits = useMarginFits(contentRef)
+  const [marginHidden, setMarginHidden] = useMarginHidden()
+  const [activeThread, setActiveThread] = useState<number | null>(null)
+  const [draft, setDraft] = useState<(CommentDraft & { anchor: CommentAnchor }) | 'page' | null>(null)
+  // The side panels are mutually exclusive; one handler each, shared by the
+  // header bar and the compact "•••" menu (mirrors PageViewer).
+  // Bumped by the bubble's Comment button so the composer takes focus; the
+  // header button resets it, opening the panel without moving focus.
+  const [composeFocus, setComposeFocus] = useState(0)
+  const openComments = useCallback(() => {
+    if (marginFits) {
+      setMarginHidden((h) => !h)
+      return
+    }
+    setGraphOpen(false)
+    setCommentsOpen(true)
+    setComposeFocus(0)
+  }, [marginFits, setMarginHidden])
+  const commentOnSelection = useCallback(() => {
+    if (marginFits && editorDom) {
+      const anchor = captureCurrentAnchor()
+      const sel = document.getSelection()
+      if (!anchor || !sel || sel.rangeCount === 0) return
+      setMarginHidden(false)
+      setActiveThread(null)
+      setDraft({ range: sel.getRangeAt(0).cloneRange(), preview: anchor.exact, anchor })
+      return
+    }
+    setGraphOpen(false)
+    setCommentsOpen(true)
+    setComposeFocus((n) => n + 1)
+  }, [marginFits, editorDom, setMarginHidden, captureCurrentAnchor])
+  const openGraph = useCallback(() => {
+    setCommentsOpen(false)
+    setGraphOpen(true)
+  }, [])
+  const handleSelectionChange = useCallback(
+    ({ isEmpty, text }: { isEmpty: boolean; text: string }) => {
+      setSelectionEmpty(isEmpty)
+      setSelectionPreview(text)
+    },
+    [],
+  )
   // Drives the "Comments (N)" badge on the header toggle, feeds the
   // CommentsPanel, and (M8.4) feeds the in-body anchor-decoration plugin.
   // Shared queryKey so all three consume the same cache; skipped entirely
@@ -1440,6 +1422,28 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
     if (!data) return null
     return data.reduce((n, t) => n + (t.root.resolved ? 0 : 1), 0)
   }, [commentsForHeader.data])
+  const meForComments = me.data ?? { id: 0, username: '' }
+  const { createComment, ...threadActions } = useThreadActions(page.id, meForComments, false)
+  const marginDraft = useMemo(() => (draft === 'page' ? { range: null, preview: '' } : draft), [draft])
+  const submitDraft = useCallback(
+    async ({ body, suggestion }: DraftSubmit) => {
+      if (!draft) return
+      const created = await createComment.mutateAsync(
+        draft === 'page'
+          ? { body, page_level: true }
+          : {
+              body,
+              suggestion,
+              anchor_prefix: draft.anchor.prefix,
+              anchor_exact: draft.anchor.exact,
+              anchor_suffix: draft.anchor.suffix,
+            },
+      )
+      setDraft(null)
+      if (created?.id) setActiveThread(created.id)
+    },
+    [draft, createComment],
+  )
 
   // M8.4 — orphan-thread map. The editor's anchor-decoration plugin reports
   // each thread's resolution after every rebuild (debounced 250ms on
@@ -1469,12 +1473,21 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
   // Sheet if closed and scrolls/flashes the matching thread row. A short
   // setTimeout gives Radix one frame to mount the row's DOM before the
   // scroll attempt.
-  const handleAnchorClick = useCallback((threadId: number) => {
-    setCommentsOpen(true)
-    window.setTimeout(() => {
-      scrollAndFlashPanelThread(threadId)
-    }, 50)
-  }, [])
+  const handleAnchorClick = useCallback(
+    (threadId: number) => {
+      if (marginFits) {
+        setMarginHidden(false)
+        setDraft(null)
+        setActiveThread(threadId)
+        return
+      }
+      setCommentsOpen(true)
+      window.setTimeout(() => {
+        scrollAndFlashPanelThread(threadId)
+      }, 50)
+    },
+    [marginFits, setMarginHidden],
+  )
 
   // M8.5 — "Show resolved" filter. Lifted into PageView so the editor's
   // anchor decoration plugin and the panel's thread list stay in lockstep:
@@ -1675,6 +1688,8 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
   // every save sends base_version (409 if anyone else saved meanwhile) and
   // reset_collab, which reloads live editors onto the new body.
   const [sourceMode, setSourceMode] = useState(false)
+  const marginOn =
+    roleResolved && !isViewer && !isDraftMode && !sourceMode && !isDeck && marginFits && !marginHidden && editorDom != null && me.data != null
   const [sourceConflict, setSourceConflict] = useState(false)
   // Version of the last body this editor read or wrote; source saves send it.
   const versionRef = useRef(page.version)
@@ -1950,21 +1965,11 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
                 {roleResolved ? <FavoriteStar pageId={page.id} /> : null}
                 {roleResolved ? <FollowButton id={page.id} /> : null}
                 {roleResolved && !isViewer ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label="Comments"
+                  <CommentsToggle
+                    openCount={openThreadCount}
+                    margin={marginFits ? (marginOn ? 'shown' : 'hidden') : null}
                     onClick={openComments}
-                    className="h-[var(--space-8)] px-[var(--space-3)]"
-                  >
-                    <MessageSquare width={16} height={16} />
-                    {openThreadCount != null ? (
-                      <span>Comments ({openThreadCount})</span>
-                    ) : (
-                      <span>Comments</span>
-                    )}
-                  </Button>
+                  />
                 ) : null}
                 {roleResolved ? (
                   <Button
@@ -2077,7 +2082,8 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
            touch so a pinch-zoomed page pans. See the app shell in router.tsx. */
         className="flex-1 overflow-y-auto overflow-x-clip min-h-0 pointer-coarse:overflow-visible"
       >
-        <div className={cn(PAGE_CONTENT_CLASS, 'min-h-full')}>
+        <div className={cn(marginOn && 'flex items-start justify-center gap-[var(--space-6)] pr-[var(--space-6)] min-h-full')}>
+        <div className={cn(PAGE_CONTENT_CLASS, 'min-h-full', marginOn && 'max-w-[46rem] mx-0 min-w-0 flex-1')}>
         <WikilinkHoverPreview containerRef={contentRef} />
         {isDraftMode ? (
           <div
@@ -2279,6 +2285,36 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
 
         <LocalGraphCard pageId={page.id} />
         </div>
+        {marginOn && me.data ? (
+          <div className="w-[17rem] shrink-0 self-stretch pt-[var(--space-5)]">
+            <CommentMargin
+              contentEl={editorDom}
+              threads={commentsForHeader.data ?? []}
+              showResolved={showResolvedComments}
+              onShowResolvedChange={handleShowResolvedChange}
+              activeId={activeThread}
+              onActivate={(id) => {
+                setDraft(null)
+                setActiveThread(id)
+              }}
+              draft={marginDraft}
+              loadState={commentsForHeader.isLoading ? 'loading' : commentsForHeader.isError ? 'error' : 'ready'}
+              onDraftSubmit={submitDraft}
+              onDraftCancel={() => setDraft(null)}
+              onStartPageComment={() => {
+                setActiveThread(null)
+                setDraft('page')
+              }}
+              meId={me.data.id}
+              meUsername={me.data.username}
+              pageId={page.id}
+              isSpaceOwner={isSpaceOwner}
+              spaceId={page.space_id}
+              {...threadActions}
+            />
+          </div>
+        ) : null}
+        </div>
       </div>
       )}
 
@@ -2298,7 +2334,7 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
         />
       ) : null}
 
-      {roleResolved && !isViewer && !isDraftMode && me.data ? (
+      {roleResolved && !isViewer && !isDraftMode && me.data && !marginOn ? (
         <CommentsPanel
           pageId={page.id}
           spaceId={page.space_id}

@@ -81,7 +81,7 @@ export function CommentInput({
   const people = useMentionables(spaceId)
 
   useEffect(() => {
-    if (autoFocus) ref.current?.focus()
+    if (autoFocus) ref.current?.focus({ preventScroll: true })
   }, [autoFocus])
   useLayoutEffect(() => {
     const el = ref.current

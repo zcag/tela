@@ -1,11 +1,23 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type Ref,
+  type RefObject,
+} from 'react'
 import type { CommentThread } from '../../../lib/comments/use-comments'
 import { resolveViewAnchors } from '../../../lib/comments/view-anchor'
 import { paintActivePassage } from '../../../lib/comments/active-highlight'
-import { MessageSquarePlus } from 'lucide-react'
+import { ChevronDown, ChevronUp, MessageSquarePlus } from 'lucide-react'
 import { Toggle } from '../../ui/toggle'
 import { DraftComposer, type DraftMode, type DraftSubmit } from './DraftComposer'
 import { layoutMargin } from './layout'
+import { cn } from '../../../lib/utils'
 import { ThreadCard, type ThreadActions } from './ThreadCard'
 
 // A thread being written: on a passage (range + its text), or, with range
@@ -144,6 +156,28 @@ export function CommentMargin({
   const focusRange = draft?.range ?? ranges.get(hoverId ?? activeId ?? -1) ?? null
   useEffect(() => paintActivePassage(focusRange), [focusRange])
 
+  const order = useMemo(
+    () =>
+      visible
+        .map((th) => ({ id: th.root.id, want: wants[String(th.root.id)] ?? Infinity }))
+        .sort((a, b) => a.want - b.want)
+        .map((o) => o.id),
+    [visible, wants],
+  )
+
+  const reveal = useCallback(
+    (id: number) => {
+      onActivate(id)
+      const passage = ranges.get(id)?.startContainer.parentElement
+      if (passage) passage.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      else
+        document
+          .querySelector(`.tela-thread-card[data-comment-thread-id="${id}"]`)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    },
+    [onActivate, ranges],
+  )
+
   // Alt+Down / Alt+Up step through the threads in page order, bringing each
   // passage into view: reviewing a page's comments without the mouse.
   useEffect(() => {
@@ -152,27 +186,22 @@ export function CommentMargin({
       const t = e.target as HTMLElement | null
       if (t?.closest('input, textarea, [contenteditable="true"]')) return
       if (document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')) return
-      const order = visible
-        .map((th) => ({ id: th.root.id, want: wants[String(th.root.id)] ?? Infinity }))
-        .sort((a, b) => a.want - b.want)
       if (order.length === 0) return
       e.preventDefault()
-      const i = order.findIndex((o) => o.id === activeId)
+      const i = order.indexOf(activeId ?? -1)
       const next = e.key === 'ArrowDown' ? (i + 1) % order.length : i <= 0 ? order.length - 1 : i - 1
-      const id = order[next].id
-      onActivate(id)
-      const passage = ranges.get(id)?.startContainer.parentElement
-      if (passage) passage.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      else
-        document
-          .querySelector(`.tela-thread-card[data-comment-thread-id="${id}"]`)
-          ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      reveal(order[next])
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [visible, wants, activeId, onActivate, ranges])
+  }, [order, activeId, reveal])
+
+  const headerRef = useRef<HTMLDivElement>(null)
+  const offscreen = useOffscreenThreads(railRef, headerRef, order, placed, heights)
 
   const bottom = Math.max(0, ...[...placed].map(([id, t]) => t + (heights[id] ?? 80)))
+  const chip =
+    'inline-flex items-center gap-[2px] h-[var(--space-6)] px-[var(--space-1)] rounded-[var(--radius-sm)] text-[var(--accent)] hover:bg-[var(--surface-2)] cursor-pointer tabular-nums'
   const pos = (id: string) => ({ top: placed.get(id) ?? 0 })
 
   return (
@@ -180,22 +209,53 @@ export function CommentMargin({
       ref={railRef}
       aria-label="Comments"
       className="relative w-full font-[family-name:var(--font-sans)]"
-      style={{ minHeight: bottom }}
+      style={{ minHeight: `max(${bottom}px, 100%)` }}
     >
       <Measured
+        ref={headerRef}
         id={HEADER}
         onHeight={onHeight}
-        style={pos(HEADER)}
-        className="absolute inset-x-0 flex items-center justify-between gap-[var(--space-2)] text-[length:var(--text-xs)] text-[var(--text-muted)]"
+        className={cn(
+          'sticky top-0 z-20 flex flex-wrap items-center justify-between gap-x-[var(--space-2)] gap-y-[var(--space-1)]',
+          'py-[var(--space-2)] bg-[var(--surface-1)] border-b',
+          offscreen.stuck ? 'border-[var(--border-subtle)]' : 'border-transparent',
+          'text-[length:var(--text-xs)] text-[var(--text-muted)]',
+        )}
       >
-        <span title="Select text to comment on it. Alt+Up/Down moves between threads.">
-          {loadState === 'loading'
-            ? 'Loading comments…'
-            : loadState === 'error'
-              ? "Couldn't load comments"
-              : openCount === 0
-                ? 'No open comments'
-                : `${openCount} open`}
+        <span className="flex items-center gap-[var(--space-1)]">
+          <span title="Select text to comment on it. Alt+Up/Down moves between threads.">
+            {loadState === 'loading'
+              ? 'Loading comments…'
+              : loadState === 'error'
+                ? "Couldn't load comments"
+                : openCount === 0
+                  ? 'No open comments'
+                  : `${openCount} open`}
+          </span>
+          {offscreen.above.length > 0 ? (
+            <button
+              type="button"
+              className={chip}
+              title="Comments above (Alt+Up)"
+              aria-label={`${offscreen.above.length} comments above`}
+              onClick={() => reveal(offscreen.above[offscreen.above.length - 1])}
+            >
+              <ChevronUp width={13} height={13} />
+              {offscreen.above.length}
+            </button>
+          ) : null}
+          {offscreen.below.length > 0 ? (
+            <button
+              type="button"
+              className={chip}
+              title="Comments below (Alt+Down)"
+              aria-label={`${offscreen.below.length} comments below`}
+              onClick={() => reveal(offscreen.below[0])}
+            >
+              <ChevronDown width={13} height={13} />
+              {offscreen.below.length}
+            </button>
+          ) : null}
         </span>
         <span className="flex items-center gap-[var(--space-1)]">
           {resolvedCount > 0 ? (
@@ -263,9 +323,11 @@ export function CommentMargin({
 function Measured({
   id,
   onHeight,
+  ref: outer,
   ...props
-}: { id: string; onHeight: (id: string, h: number) => void } & HTMLAttributes<HTMLDivElement>) {
+}: { id: string; onHeight: (id: string, h: number) => void; ref?: Ref<HTMLDivElement> } & HTMLAttributes<HTMLDivElement>) {
   const ref = useRef<HTMLDivElement>(null)
+  useImperativeHandle(outer, () => ref.current as HTMLDivElement)
   useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -274,4 +336,60 @@ function Measured({
     return () => ro.disconnect()
   }, [id, onHeight])
   return <div ref={ref} {...props} />
+}
+
+function useOffscreenThreads(
+  railRef: RefObject<HTMLElement | null>,
+  headerRef: RefObject<HTMLElement | null>,
+  order: number[],
+  placed: Map<string, number>,
+  heights: Record<string, number>,
+) {
+  const [state, setState] = useState(NONE_OFFSCREEN)
+  useEffect(() => {
+    const rail = railRef.current
+    if (!rail) return
+    const scroller = scrollParent(rail)
+    const measure = () => {
+      const top = rail.getBoundingClientRect().top
+      const view = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight }
+      const ceiling = headerRef.current?.getBoundingClientRect().bottom ?? view.top
+      const above: number[] = []
+      const below: number[] = []
+      for (const id of order) {
+        const t = placed.get(String(id))
+        if (t == null) continue
+        const cardTop = top + t
+        if (cardTop + (heights[String(id)] ?? 80) <= ceiling) above.push(id)
+        else if (cardTop >= view.bottom) below.push(id)
+      }
+      const stuck = top < view.top - 1
+      setState((was) =>
+        was.stuck === stuck && sameIds(was.above, above) && sameIds(was.below, below) ? was : { above, below, stuck },
+      )
+    }
+    measure()
+    const target: HTMLElement | Window = scroller ?? window
+    target.addEventListener('scroll', measure, { passive: true })
+    window.addEventListener('resize', measure)
+    return () => {
+      target.removeEventListener('scroll', measure)
+      window.removeEventListener('resize', measure)
+    }
+  }, [railRef, headerRef, order, placed, heights])
+  return state
+}
+
+const NONE_OFFSCREEN: { above: number[]; below: number[]; stuck: boolean } = { above: [], below: [], stuck: false }
+
+function sameIds(a: number[], b: number[]) {
+  return a.length === b.length && a.every((x, i) => x === b[i])
+}
+
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const y = getComputedStyle(p).overflowY
+    if (y === 'auto' || y === 'scroll') return p
+  }
+  return null
 }
