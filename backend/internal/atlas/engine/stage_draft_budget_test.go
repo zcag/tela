@@ -14,11 +14,11 @@ import (
 	"github.com/zcag/tela/backend/internal/atlas/llm"
 )
 
-// EXPERIMENT 2026-09-01 (atlas output-budget pack) — docs/atlas-output-budget-experiment.md
+// EXPERIMENT 2026-09-01 (atlas output-budget pack) — docs/atlas.md (output budget)
 
 // TestRefBatchPlan_LeavesCalibratedBaselinesAlone is the fidelity guard. The
-// pipeline's constants were tuned against small surfaces (billing 35 must-cover
-// items, ledger 17, OPS 15, nest 20) and those runs must keep producing the exact
+// pipeline's constants were tuned against small surfaces (35, 17, 15 and 20
+// must-cover items) and those runs must keep producing the exact
 // single-call prompt they always did — total==1 is what makes refUser emit it.
 func TestRefBatchPlan_LeavesCalibratedBaselinesAlone(t *testing.T) {
 	for _, n := range []int{1, 15, 17, 20, 35, 50} {

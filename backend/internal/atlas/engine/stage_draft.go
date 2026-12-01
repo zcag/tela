@@ -33,15 +33,15 @@ const (
 	refListBudget = 48000
 
 	// --- EXPERIMENT 2026-09-01 (atlas output-budget pack) ---------------------
-	// docs/atlas-output-budget-experiment.md
+	// docs/atlas.md (output budget)
 	//
 	// A reference part's OUTPUT is hard-capped by the provider's max_tokens, and
 	// nothing used to bound the work assigned to one call against it. The prompt
 	// handed the model up to refListBudget characters of items and told it to
 	// document EVERY one — a list it could not even echo inside the cap, let alone
 	// describe. The model wrote until it was cut off mid-word, and the missing
-	// tail was then reported by the coverage audit as a documentation gap. On the
-	// a large repo run the flag list stopped mid-word, losing 19 flags and
+	// tail was then reported by the coverage audit as a documentation gap. On one
+	// large repo the flag list stopped mid-word, losing 19 flags and
 	// ALL 36 environment variables (the page never reached its Environment
 	// section); per-page enumeration completeness decayed 100% → 53% → 31% purely
 	// with item count.
@@ -83,8 +83,8 @@ const (
 // how many items it can actually document, and whether the page should be
 // written as headed sections or as a table.
 //
-// Note what this deliberately preserves: every calibrated baseline (billing 35
-// must-cover items, ledger 17, OPS 15, nest 20) plans to a single rich part, which
+// Note what this deliberately preserves: every calibrated baseline (35, 17, 15 and 20
+// must-cover items) plans to a single rich part, which
 // is byte-identical to the prompt the single-call path always sent. The change
 // only engages in the regime that was never benchmarked.
 func refBatchPlan(items, maxTokens int) (perBatch int, compact bool) {

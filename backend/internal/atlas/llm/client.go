@@ -1,6 +1,6 @@
 // Package llm is a thin OpenAI-compatible client: chat + embeddings, with retry
 // and an oversized-input fallback. No SDK — atlas talks to any /v1 endpoint
-// (llm-host/Ollama/OpenAI) over plain HTTP.
+// (Ollama, vLLM, OpenAI) over plain HTTP.
 package llm
 
 import (
@@ -282,7 +282,7 @@ type chatResp struct {
 		// CUT OFF at max_tokens — the provider reports this on every call and
 		// atlas used to discard it, so a reference page truncated mid-word was
 		// indistinguishable from one the model simply chose to end. See
-		// docs/atlas-output-budget-experiment.md.
+		// docs/atlas.md (output budget).
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
 	Usage usageBlock `json:"usage"`

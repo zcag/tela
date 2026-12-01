@@ -568,7 +568,6 @@ release-mcp:
 #                 moment the repo is public. No queue, no review, ours to fix.
 #   (2) directory — platform.claude.com/plugins/submit → the `claude-community`
 #                 marketplace. Opt-in shelf, no SLA. Upside, not the plan.
-# Design + the submission payload: docs/mcp-directory-submission.md.
 PLUGIN_REPO ?= git@github.com:zcag/tela-claude-plugin.git
 
 # Fails on a bad manifest, and on the version drift the validator only warns

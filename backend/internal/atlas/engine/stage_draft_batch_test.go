@@ -79,7 +79,7 @@ func TestSpineBatches_BoundsThePrompt(t *testing.T) {
 // surface that fits stays a single call (identical prompt to before), and a page
 // with no extracted surface still gets drafted rather than skipped.
 func TestSpineBatches_SmallAndEmpty(t *testing.T) {
-	// 35 items is the billing baseline's must-cover surface — the calibrated case.
+	// 35 items is the largest calibrated baseline's must-cover surface — the calibrated case.
 	perBatch, compact := refBatchPlan(35, 4096)
 	if compact {
 		t.Fatal("a 35-item baseline surface must stay in the rich (section-per-item) form")

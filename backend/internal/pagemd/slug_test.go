@@ -36,7 +36,7 @@ func TestSlug_TruncatesAtWordBoundary(t *testing.T) {
 
 func TestTranslit(t *testing.T) {
 	cases := []struct{ in, want string }{
-		{"Ayşe Yılmaz", "cagri isik"},
+		{"Çağrı Işık", "cagri isik"},
 		{"çağrı.ışık", "cagri.isik"},
 		{"İıĞğŞşÖöÜüÇç", "iiggssoouucc"},
 		{"José", "jose"},

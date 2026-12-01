@@ -13,7 +13,7 @@ import (
 )
 
 // OpenAIClient calls an OpenAI-compatible POST {base}/chat/completions endpoint.
-// "BYO" in tela's case is an Ollama on the tailnet (its /v1 surface) or any
+// "BYO" in tela's case is an Ollama on a private network (its /v1 surface) or any
 // OpenAI-compatible provider; the managed endpoint is tela cloud's
 // /api/cloud/llm/v1, which speaks the same shape — so this one client serves
 // both BYO and cloud-backed, no separate cloud completer type.

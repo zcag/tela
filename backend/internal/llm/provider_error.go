@@ -35,8 +35,8 @@ var providerErrPrefixes = []string{
 // upstream provider's error, dressed as a successful completion.
 //
 // WHY THIS EXISTS. A broken provider can answer 200 OK with finish_reason
-// "stop". llm-host's L2 relief — the subscription wrapper the local model fails
-// over to — returns exactly this once its OAuth lapses:
+// "stop". A fallback provider (a subscription wrapper a local model fails
+// over to) returns exactly this once its OAuth lapses:
 //
 //	{"choices":[{"message":{"content":"Not logged in · Please run /login"},
 //	  "finish_reason":"stop"}]}

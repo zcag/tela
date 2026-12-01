@@ -8,7 +8,7 @@ import (
 
 // Generation-completeness evaluation — the layer `tela rag-eval` (retrieval
 // recall@k) structurally cannot see. For an enumeration question ("which topics
-// are used in the ledger service, give a table") retrieval can surface every page the answer
+// are used in the billing service, give a table") retrieval can surface every page the answer
 // needs, yet the ANSWER still drops an item the model was shown (the buried
 // "outputs to `orders-out`"). rag-eval scores that 100% and hides the bug.
 //

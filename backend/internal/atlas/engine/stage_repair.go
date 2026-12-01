@@ -73,7 +73,7 @@ func repairMustCover(ctx context.Context, rc *RunContext) error {
 			break // nothing actionable (gaps in kinds without a reference page)
 		}
 		// EXPERIMENT 2026-09-01 (atlas output-budget pack) — accept the pass only
-		// if it actually helped. docs/atlas-output-budget-experiment.md
+		// if it actually helped. docs/atlas.md (output budget)
 		//
 		// A repair pass REGENERATES the whole page from the item list; it does not
 		// receive the previous body. So every item the page already covered is

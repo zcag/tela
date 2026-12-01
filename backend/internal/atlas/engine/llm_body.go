@@ -12,8 +12,8 @@ const minBodyChars = 80
 
 // chatBody is rc.LLM.Chat for the calls whose result becomes a PAGE BODY.
 //
-// WHY IT EXISTS. A provider can be broken and still answer 200 OK. llm-host's L2
-// relief — a subscription-backed fallback provider — returns
+// WHY IT EXISTS. A provider can be broken and still answer 200 OK. a fallback
+// provider (a subscription wrapper a local model fails over to) returns
 //
 //	{"choices":[{"message":{"content":"Not logged in · Please run /login"},
 //	  "finish_reason":"stop"}], "usage":{"completion_tokens":8}}
@@ -44,7 +44,7 @@ const minBodyChars = 80
 // a reference part re-splits and retries, refine keeps the existing draft
 // rather than replacing it with a half-written one. Before this, a cut-off
 // answer was published verbatim and its missing items were then reported as
-// documentation gaps. See docs/atlas-output-budget-experiment.md.
+// documentation gaps. See docs/atlas.md (output budget).
 func chatBody(ctx context.Context, rc *RunContext, system, user string, temperature float64) (string, bool, error) {
 	body, truncated, err := rc.LLM.ChatFull(ctx, system, user, temperature)
 	if err != nil {

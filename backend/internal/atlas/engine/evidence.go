@@ -7,7 +7,7 @@ import (
 	"github.com/zcag/tela/backend/internal/atlas/core"
 )
 
-// EXPERIMENT 2026-09-01 (atlas output-budget pack) — docs/atlas-output-budget-experiment.md
+// EXPERIMENT 2026-09-01 (atlas output-budget pack) — docs/atlas.md (output budget)
 //
 // EvidenceIndex answers "what does the source look like AT this spine item?"
 // deterministically, by the item's own file:line.

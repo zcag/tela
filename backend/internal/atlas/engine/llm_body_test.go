@@ -40,7 +40,7 @@ func rcServing(t *testing.T, content string) *RunContext {
 }
 
 // TestChatBody_RejectsProviderErrorAsContent is the regression guard for the
-// incident: llm-host's L2 relief answered 200 OK with its auth error as the
+// incident: a fallback provider answered 200 OK with its auth error as the
 // assistant message, and those 33 characters were published to a live wiki as
 // seven pages. A 200 is not consent to publish.
 func TestChatBody_RejectsProviderErrorAsContent(t *testing.T) {

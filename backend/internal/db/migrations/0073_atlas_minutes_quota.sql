@@ -8,7 +8,7 @@
 -- SOURCES; five sources on daily auto-update is 150 runs/month, so a 30-run cap
 -- funded exactly one of the five the plan sells. Raising runs to fit instead
 -- would blow the machine: 150 runs at the median is ~68 GPU-hours for ONE
--- account, and llm-host has roughly 360 atlas-hours a month once interactive work
+-- account, and the GPU host has roughly 360 atlas-hours a month once interactive work
 -- is reserved. The two limits could not both be right in the same unit.
 --
 -- Minutes resolves it. A user with five small repos gets frequent refreshes; a

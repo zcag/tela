@@ -344,7 +344,7 @@ in version control and grow it whenever a bad retrieval is reported.
 
 `rag-eval` scores **retrieval**. It is structurally blind to a different failure:
 the right pages are retrieved, yet the generated **answer drops an item the model
-was shown**. The live example: *"which topics are used in the ledger service, give a table"* —
+was shown**. The live example: *"which topics are used in the billing service, give a table"* —
 the page that enumerates every topic is retrieved and expanded to full body, but
 the small local generator (a 30B-A3B 4-bit coder model) omits `orders-out`, which
 the source mentions only in prose (*"…outputs to the `orders-out` topic"*). Naming

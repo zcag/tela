@@ -61,13 +61,13 @@ type Project struct {
 }
 
 // ModelCfg is the LLM/embedding endpoints a project ingests against. Anything
-// OpenAI-compatible (llm-host/Ollama/…); the key may be a dummy for local servers.
+// OpenAI-compatible (Ollama, vLLM, …); the key may be a dummy for local servers.
 // EmbedURL lets embeddings target a different server than chat — important when
-// they're separate instances (llm-host pins a dedicated embed Ollama so it never
+// they're separate instances (e.g. a dedicated embed Ollama so it never
 // contends with the big chat model). Empty EmbedURL falls back to BaseURL.
 type ModelCfg struct {
-	BaseURL    string `json:"base_url"`  // chat endpoint, e.g. http://llm-host:11439/v1
-	EmbedURL   string `json:"embed_url"` // embeddings endpoint, e.g. http://llm-host:11435/v1
+	BaseURL    string `json:"base_url"`  // chat endpoint, e.g. http://llm.internal:11434/v1
+	EmbedURL   string `json:"embed_url"` // embeddings endpoint, e.g. http://embed.internal:11434/v1
 	APIKey     string `json:"api_key"`   // dummy is fine for local
 	ChatModel  string `json:"chat_model"`
 	EmbedModel string `json:"embed_model"`

@@ -9,7 +9,7 @@ import (
 	"github.com/zcag/tela/backend/internal/atlas/core"
 )
 
-// EXPERIMENT 2026-09-01 (atlas output-budget pack) — docs/atlas-output-budget-experiment.md
+// EXPERIMENT 2026-09-01 (atlas output-budget pack) — docs/atlas.md (output budget)
 
 // fakeStore records page-body writes and no-ops everything else the engine
 // touches. Only UpdatePageBody matters here: the rollback has to reach the
