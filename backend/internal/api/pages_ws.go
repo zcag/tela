@@ -231,6 +231,20 @@ func (r *room) initFromDB(ctx context.Context, db *sql.DB) error {
 
 // peerList returns a snapshot of the current peer set so the caller can
 // iterate without holding r.mu through a slow ws write.
+// liveEditors is how many editor sessions are connected to pageID right now.
+func (rr *roomRegistry) liveEditors(pageID int64) int {
+	if rr == nil {
+		return 0
+	}
+	rr.mu.Lock()
+	rm, ok := rr.rooms[pageID]
+	rr.mu.Unlock()
+	if !ok {
+		return 0
+	}
+	return len(rm.peerList())
+}
+
 func (r *room) peerList() []*peer {
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -29,6 +29,8 @@ type updateProfileRequest struct {
 	// devices). Nil leaves it alone — the field is opt-in per request like the
 	// other two.
 	ShowBackfillDot *bool `json:"show_backfill_dot"`
+	// ShowSelectionActions toggles the actions popover on text selection.
+	ShowSelectionActions *bool `json:"show_selection_actions"`
 }
 
 // UpdateMyProfile patches the caller's own profile fields (display name, bio).
@@ -44,7 +46,7 @@ func (s *Server) UpdateMyProfile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_json", "could not parse request body")
 		return
 	}
-	if req.Bio == nil && req.DisplayName == nil && req.ShowBackfillDot == nil {
+	if req.Bio == nil && req.DisplayName == nil && req.ShowBackfillDot == nil && req.ShowSelectionActions == nil {
 		writeError(w, http.StatusBadRequest, "no_fields", "nothing to update")
 		return
 	}
@@ -76,17 +78,27 @@ func (s *Server) UpdateMyProfile(w http.ResponseWriter, r *http.Request) {
 		}
 		out["bio"] = bio
 	}
-	if req.ShowBackfillDot != nil {
+	// On/off UI preferences: one INTEGER 0/1 column each, keyed like the JSON.
+	for _, pref := range []struct {
+		val *bool
+		col string
+	}{
+		{req.ShowBackfillDot, "show_backfill_dot"},
+		{req.ShowSelectionActions, "show_selection_actions"},
+	} {
+		if pref.val == nil {
+			continue
+		}
 		v := 0
-		if *req.ShowBackfillDot {
+		if *pref.val {
 			v = 1
 		}
 		if _, err := s.DB.ExecContext(r.Context(),
-			`UPDATE users SET show_backfill_dot = $1, updated_at = tela_now() WHERE id = $2`, v, u.ID); err != nil {
+			`UPDATE users SET `+pref.col+` = $1, updated_at = tela_now() WHERE id = $2`, v, u.ID); err != nil {
 			writeError(w, http.StatusInternalServerError, "internal", "update profile failed")
 			return
 		}
-		out["show_backfill_dot"] = *req.ShowBackfillDot
+		out[pref.col] = *pref.val
 	}
 	writeJSON(w, http.StatusOK, out)
 }

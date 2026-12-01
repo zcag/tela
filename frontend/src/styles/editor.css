@@ -2592,7 +2592,7 @@
   /* M8.4 — panel-row flash (body-click → panel-open + scroll). Selects
      the CommentThread <li> directly so the rule lives next to the body
      decoration rule and shares the same keyframe-name family. */
-  li[data-comment-thread-id].is-flash {
+  .tela-thread-card.is-flash {
     animation: tela-comment-row-flash 600ms ease-out;
   }
   @keyframes tela-comment-row-flash {

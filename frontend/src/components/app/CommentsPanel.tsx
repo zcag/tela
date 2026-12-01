@@ -1,9 +1,16 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { CommentAnchor } from '../../lib/comments/anchor'
+import {
+  scrollAndFlashBodyAnchor,
+  scrollAndFlashPanelThread,
+  scrollAndFlashViewAnchor,
+} from '../../lib/comments/coordination'
 import {
   useComments,
   useCreateComment,
+  useApplySuggestion,
   useDeleteComment,
+  useToggleReaction,
   useUpdateComment,
 } from '../../lib/comments/use-comments'
 import {
@@ -15,44 +22,45 @@ import {
   SheetTitle,
 } from '../ui/sheet'
 import { Toggle } from '../ui/toggle'
-import { CommentComposer } from './CommentComposer'
-import { CommentThread } from './CommentThread'
+import { CommentInput } from './comments/CommentInput'
+import { DraftComposer, type DraftMode, type DraftSubmit } from './comments/DraftComposer'
+import { ThreadCard } from './comments/ThreadCard'
+import { COMMENT_SHORTCUT_LABEL } from '../../lib/comments/selection'
 
 interface CommentsPanelProps {
   pageId: number
+  spaceId: number
   open: boolean
   onOpenChange: (open: boolean) => void
-  // Live editor selection state. The composer is disabled while empty.
+  // Live editor/reader selection state. The composer shows only with one.
   hasSelection: boolean
-  // Snapshot the current PM selection into a CommentAnchor at submit time.
+  // Snapshot the current selection into a CommentAnchor at submit time.
   captureAnchor: () => CommentAnchor | null
-  // Live anchor preview (selection text) so users see what they're commenting
-  // on without leaving focus on the editor. Empty when selection is empty.
   anchorPreview: string | null
-  // Current viewer — needed for optimistic author + edit/delete gates.
   me: { id: number; username: string }
-  // True iff the viewer's space role is 'owner'. Owners can delete any
-  // comment in the page.
   isSpaceOwner: boolean
-  // M8.4 — thread root ids whose anchor failed to resolve against the
-  // current editor text. Owned by PageView (populated by the editor's
-  // anchor-decoration plugin), passed through so CommentThread can render
-  // an "Orphaned" tag.
+  // Thread root ids whose anchor no longer resolves against the page text.
   orphanIds: Set<number>
-  // M8.5 — controls the "Show resolved (N)" filter. Lifted to PageView so
-  // the editor's in-body anchor decoration stays in sync with whatever
-  // mode the panel is in (resolved threads paint a muted underline only
-  // when showResolved is true).
   showResolved: boolean
   onShowResolvedChange: (next: boolean) => void
-  // When false, the new-comment composer is hidden (read view — no selection).
   canCompose?: boolean
-  // See CommentComposer.focusSignal.
+  // Bumped when the selection bubble asks for the composer: remounts it focused.
   composeFocusSignal?: number
+  // Which kind of thread the bubble asked for.
+  composeMode?: DraftMode
+  // Thread to open expanded (a highlight that was clicked).
+  activeId?: number | null
+  onActiveChange?: (id: number | null) => void
+  // Which body the thread rows scroll to: the editor's decorations or the
+  // reader's painted highlights.
+  surface?: 'editor' | 'reader'
 }
 
+// The comments list as a side sheet: the surface on narrow screens and touch,
+// where there is no room for a margin beside the text, and in the editor.
 export function CommentsPanel({
   pageId,
+  spaceId,
   open,
   onOpenChange,
   hasSelection,
@@ -63,152 +71,157 @@ export function CommentsPanel({
   orphanIds,
   showResolved,
   onShowResolvedChange,
-  // Hidden in read view, where there's no editor selection to anchor a new
-  // comment to (reading + replying to existing threads still works).
   canCompose = true,
-  composeFocusSignal,
+  composeFocusSignal = 0,
+  composeMode = 'comment',
+  activeId: activeIdProp,
+  onActiveChange,
+  surface = 'editor',
 }: CommentsPanelProps) {
-  // Backend orders threads ASC by created_at; show newest at top in the panel.
   const commentsQuery = useComments({ pageId })
   const createComment = useCreateComment(pageId, me)
   const updateComment = useUpdateComment(pageId)
   const deleteComment = useDeleteComment(pageId)
+  const toggleReaction = useToggleReaction(pageId, me)
+  const applySuggestion = useApplySuggestion(pageId)
+  const [localActive, setLocalActive] = useState<number | null>(null)
+  const activeId = activeIdProp !== undefined ? activeIdProp : localActive
+  // Cancel hides the composer for this selection; a new selection or another
+  // Comment click brings it back.
+  const composerKey = `${composeFocusSignal}:${composeMode}:${anchorPreview ?? ''}`
+  const [dismissed, setDismissed] = useState<string | null>(null)
+  const setActive = onActiveChange ?? setLocalActive
 
-  const threadsData = commentsQuery.data
-  const threads = threadsData ?? []
-  const totalOpenCount = threads.filter((t) => !t.root.resolved).length
-  const totalResolvedCount = threads.length - totalOpenCount
+  // A thread opened from its highlight is brought into view in the list.
+  useEffect(() => {
+    if (!open || activeIdProp == null) return
+    const t = window.setTimeout(() => scrollAndFlashPanelThread(activeIdProp), 150)
+    return () => window.clearTimeout(t)
+  }, [open, activeIdProp])
 
-  const displayThreads = useMemo(() => {
-    // Newest first. M8.5 — hide resolved threads when the filter is off so
-    // the panel reads as "what still needs attention" by default.
-    if (!threadsData) return []
-    const filtered = showResolved
-      ? threadsData
-      : threadsData.filter((t) => !t.root.resolved)
-    return [...filtered].reverse()
-  }, [threadsData, showResolved])
+  const threads = useMemo(() => commentsQuery.data ?? [], [commentsQuery.data])
+  const openCount = threads.filter((t) => !t.root.resolved).length
+  const resolvedCount = threads.length - openCount
+  const display = useMemo(
+    () => [...threads.filter((t) => showResolved || !t.root.resolved)].reverse(),
+    [threads, showResolved],
+  )
 
-  async function handleCreateRoot(input: {
-    body: string
-    anchor_prefix: string
-    anchor_exact: string
-    anchor_suffix: string
-  }) {
+  const actions = {
+    onReply: async (rootId: number, body: string) => {
+      await createComment.mutateAsync({ body, parent_id: rootId })
+    },
+    onEdit: async (id: number, body: string) => {
+      await updateComment.mutateAsync({ id, body })
+    },
+    onDelete: async (id: number) => {
+      await deleteComment.mutateAsync({ id })
+    },
+    onToggleResolved: async (id: number, resolved: boolean) => {
+      await updateComment.mutateAsync({ id, resolved })
+    },
+    onReact: (id: number, emoji: string) => toggleReaction.mutate({ id, emoji }),
+    // Applying rewrites the saved page and reloads open editors, the one you
+    // are typing in included; from the editor, Apply is offered in read view.
+    onApply:
+      surface === 'reader'
+        ? async (id: number, force?: boolean) => {
+            await applySuggestion.mutateAsync({ id, force })
+          }
+        : undefined,
+  }
+
+  async function createRoot({ body, suggestion }: DraftSubmit) {
+    const anchor = captureAnchor()
+    if (!anchor) throw new Error('Select a passage in the page first.')
     await createComment.mutateAsync({
-      body: input.body,
-      anchor_prefix: input.anchor_prefix,
-      anchor_exact: input.anchor_exact,
-      anchor_suffix: input.anchor_suffix,
+      body,
+      suggestion,
+      anchor_prefix: anchor.prefix,
+      anchor_exact: anchor.exact,
+      anchor_suffix: anchor.suffix,
     })
   }
 
-  async function handleReply(parentId: number, body: string) {
-    await createComment.mutateAsync({ body, parent_id: parentId })
-  }
-
-  async function handleEdit(id: number, body: string) {
-    await updateComment.mutateAsync({ id, body })
-  }
-
-  async function handleDelete(id: number) {
-    await deleteComment.mutateAsync({ id })
-  }
-
-  async function handleToggleResolved(id: number, resolved: boolean) {
-    await updateComment.mutateAsync({ id, resolved })
-  }
-
   return (
-    // modal={false} — the comments panel sits beside the editor; the user
-    // must be able to select new passages without first dismissing the
-    // panel. Radix Dialog's default modal behaviour would trap focus and
-    // block pointer events outside the sheet, which makes "select text →
-    // type comment" impossible mid-session.
+    // Non-modal: the sheet sits beside the page so a new passage can be
+    // selected without dismissing it.
     <Sheet open={open} onOpenChange={onOpenChange} modal={false}>
       <SheetContent
         side="right"
         className="flex flex-col"
         withOverlay={false}
-        // Prevent Radix from auto-pulling focus out of the editor on
-        // initial mount — composer focus is opt-in (the user has to click
-        // the textarea). Without this, opening the panel would steal a
-        // freshly-made selection.
         onOpenAutoFocus={(e) => e.preventDefault()}
-        // Same reasoning on close — return focus to the editor naturally
-        // by leaving DOM focus where it was, instead of bouncing it to
-        // the trigger button.
         onCloseAutoFocus={(e) => e.preventDefault()}
-        // Clicks outside the sheet (e.g. into the editor to make a new
-        // selection) must NOT close the panel.
         onInteractOutside={(e) => e.preventDefault()}
       >
         <SheetHeader>
           <SheetTitle>Comments</SheetTitle>
           <SheetDescription>
-            {totalOpenCount === 0
-              ? 'No open threads on this page yet.'
-              : totalOpenCount === 1
-                ? '1 open thread on this page.'
-                : `${totalOpenCount} open threads on this page.`}
+            {openCount === 0 ? 'No open threads.' : `${openCount} open ${openCount === 1 ? 'thread' : 'threads'}.`}
           </SheetDescription>
-          {totalResolvedCount > 0 ? (
+          {resolvedCount > 0 ? (
             <div className="mt-[var(--space-2)]">
-              <Toggle
-                size="sm"
-                pressed={showResolved}
-                onPressedChange={onShowResolvedChange}
-                aria-label={`Show ${totalResolvedCount} resolved ${totalResolvedCount === 1 ? 'thread' : 'threads'}`}
-              >
-                Show resolved ({totalResolvedCount})
+              <Toggle size="sm" pressed={showResolved} onPressedChange={onShowResolvedChange}>
+                Show resolved ({resolvedCount})
               </Toggle>
             </div>
           ) : null}
         </SheetHeader>
 
-        <SheetBody className="flex flex-col gap-[var(--space-4)]">
-          {canCompose ? (
-            <CommentComposer
-              hasSelection={hasSelection}
-              captureAnchor={captureAnchor}
-              anchorPreview={anchorPreview}
-              onSubmit={handleCreateRoot}
-              focusSignal={composeFocusSignal}
+        <SheetBody className="flex flex-col gap-[var(--space-3)]">
+          {canCompose && hasSelection && anchorPreview && dismissed !== composerKey ? (
+            <DraftComposer
+              key={composerKey}
+              quote={anchorPreview}
+              initialMode={composeMode}
+              spaceId={spaceId}
+              onSubmit={createRoot}
+              onCancel={() => setDismissed(composerKey)}
             />
+          ) : canCompose ? (
+            <div className="flex flex-col gap-[var(--space-2)]">
+              <p className="m-0 text-[length:var(--text-xs)] text-[var(--text-muted)] font-[family-name:var(--font-sans)]">
+                Select text on the page and press Comment ({COMMENT_SHORTCUT_LABEL}), or start a thread about the whole page:
+              </p>
+              <CommentInput
+                compact
+                spaceId={spaceId}
+                draftKey={`page:${pageId}`}
+                placeholder="Comment on this page"
+                onSubmit={async (body) => {
+                  await createComment.mutateAsync({ body, page_level: true })
+                }}
+              />
+            </div>
           ) : null}
 
           {commentsQuery.isLoading ? (
-            <p className="m-0 text-[length:var(--text-sm)] text-[var(--text-muted)] font-[family-name:var(--font-sans)]">
-              Loading…
-            </p>
+            <p className="m-0 text-[length:var(--text-sm)] text-[var(--text-muted)]">Loading…</p>
           ) : commentsQuery.isError ? (
-            <p
-              role="alert"
-              className="m-0 text-[length:var(--text-sm)] text-[var(--danger)]"
-            >
+            <p role="alert" className="m-0 text-[length:var(--text-sm)] text-[var(--danger)]">
               Couldn't load comments.
             </p>
-          ) : displayThreads.length === 0 ? (
-            <p className="m-0 text-[length:var(--text-sm)] text-[var(--text-muted)] font-[family-name:var(--font-sans)]">
-              No comments yet. Select a passage in the page and write the
-              first one.
-            </p>
           ) : (
-            <ul className="m-0 p-0 flex flex-col gap-[var(--space-3)]">
-              {displayThreads.map((thread) => (
-                <CommentThread
-                  key={thread.root.id}
-                  thread={thread}
-                  currentUserId={me.id}
-                  isSpaceOwner={isSpaceOwner}
-                  onEditComment={handleEdit}
-                  onDeleteComment={handleDelete}
-                  onReply={handleReply}
-                  onToggleResolved={handleToggleResolved}
-                  isOrphan={orphanIds.has(thread.root.id)}
-                />
-              ))}
-            </ul>
+            display.map((t) => (
+              <ThreadCard
+                key={t.root.id}
+                thread={t}
+                meId={me.id}
+                meUsername={me.username}
+                isSpaceOwner={isSpaceOwner}
+                spaceId={spaceId}
+                active={activeId === t.root.id}
+                showQuote
+                isOrphan={orphanIds.has(t.root.id)}
+                onActivate={() => {
+                  setActive(t.root.id)
+                  if (surface === 'editor') scrollAndFlashBodyAnchor(t.root.id)
+                  else scrollAndFlashViewAnchor(t.root.id)
+                }}
+                {...actions}
+              />
+            ))
           )}
         </SheetBody>
       </SheetContent>

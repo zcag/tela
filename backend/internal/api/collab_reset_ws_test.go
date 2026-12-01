@@ -42,6 +42,7 @@ func TestWS_AgentWriteResetsConnectedPeer(t *testing.T) {
 	sess := mcpSession(t, ctx, ts, seedReadKey(t, d, owner, auth.ScopeWrite))
 	var up getPageOut
 	mcpCallJSON(t, ctx, sess, "update_page", map[string]any{"id": pageID, "body": "agent rewrote this out of band"}, &up)
+	mcpCallJSON(t, ctx, sess, "get_page", map[string]any{"id": pageID}, &up)
 	if up.Page.Body != "agent rewrote this out of band" {
 		t.Fatalf("body not updated: %q", up.Page.Body)
 	}

@@ -26,7 +26,9 @@ func retrievalGuideMarkdown() string {
 		"Two ways in, by intent:\n\n" +
 		"- **`search`** — keyword / full-text lookup. Use when you can name the page, or know an exact term, identifier, or error string in it. Ranked, snippet-highlighted, and always available (needs no embedder).\n" +
 		"- **`research`** — semantic, answer-oriented. Use to answer a question or gather everything relevant on a topic by meaning. One call returns assembled grounding (full relevant page bodies, not fragments), the cited `sources`, any flagged `disagreements`, and a `low_confidence` flag — you write the answer from it and cite by `[n]`. Needs a configured embedder.\n\n" +
-		"Then read deeper as needed: **`read_chunk`** for one section (`chunk_id` from a `research` source), **`get_page`** for a whole page, **`list_backlinks`** / **`related_pages`** to follow the graph.\n\n"
+		"Then read deeper as needed: **`read_chunk`** for one section (`chunk_id` from a `research` source), **`get_page`** for a whole page, **`list_backlinks`** / **`related_pages`** to follow the graph.\n\n" +
+		"# Editing a page\n\n" +
+		"Send the change, not the page. **`patch_page`** with `edits: [{old_text, new_text}]` is find-and-replace (the same contract as a file Edit tool) for anything from a word to a few paragraphs; `target` + `operation` appends to, replaces or deletes a whole section. On a long page, read just the part you will change: `get_page format:\"map\"` for the outline, then `get_page section:\"…\"`. **`update_page`** with `body` replaces the entire body: use it only when rewriting most of the page.\n\n"
 }
 
 // registerMCPTools wires the tela tool surface onto the MCP server. Each tool
@@ -171,7 +173,7 @@ func (s *Server) registerMCPTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "update_page",
 		Title:       "Update page",
-		Description: "Patch a page's title, body, props and/or draft status (editor+). A body change auto-snapshots a revision. Pass base_version (from get_page) to refuse the write if someone edited the page since you read it. " + authoringToolHint() + deckAuthoringToolHint() + sheetAuthoringToolHint(),
+		Description: "Set a page's title, props and/or draft status, or REPLACE ITS WHOLE BODY (editor+). To change part of a page's text use patch_page instead: it sends only the change, while a body here has to carry every unchanged line too. Use body only when rewriting most of the page. A body change auto-snapshots a revision. Pass base_version (from get_page) to refuse the write if someone edited the page since you read it. The result is the page's metadata (new version, url), not the body you sent. " + authoringToolHint() + deckAuthoringToolHint() + sheetAuthoringToolHint(),
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: &no, IdempotentHint: true, DestructiveHint: &no, OpenWorldHint: &no},
 	}, s.mcpUpdatePage)
 
@@ -239,9 +241,12 @@ func (s *Server) registerMCPTools(server *mcp.Server) {
 	}, s.mcpPreviewPage)
 
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "patch_page",
-		Title:       "Patch page section",
-		Description: "Surgically edit ONE section of a page instead of rewriting the whole body (editor+). First call get_page format:\"map\" to see the section paths, then patch the target. Cheaper and safer than update_page on a long page — it never touches the rest of the document. Snapshots a revision like any edit.",
+		Name:  "patch_page",
+		Title: "Patch page section",
+		Description: "The default way to edit an existing page's text (editor+): send only what changes, never the whole body. Two modes. " +
+			"(1) `edits`: [{old_text, new_text}], find-and-replace with the same contract as your own file Edit tool: old_text is copied exactly from the page and must match once (add neighbouring words, or set replace_all); several edits apply atomically, in order. Use it for a word, a sentence, a list item, a table row, a paragraph. " +
+			"(2) `target` + `operation`: a whole section by its heading path (get_page format:\"map\" lists them): append to it, prepend, replace or delete it. Use it to add to a section or rewrite one wholesale. " +
+			"The result carries the new version and a short excerpt around each change, not the page. Snapshots a revision like any edit.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: &no, DestructiveHint: &no, OpenWorldHint: &no},
 	}, s.mcpPatchPage)
 
@@ -283,7 +288,7 @@ func (s *Server) registerMCPTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "add_comment",
 		Title:       "Add comment",
-		Description: "Comment on a page (editor+). Omit parent_id for a ROOT comment: it needs an `anchor`, a {prefix, exact, suffix} text triplet that pins it to a passage so it survives edits to the page. Pass parent_id to REPLY inside an existing thread (no anchor; replying to a reply is rejected) — that is how you answer a person's comment, rather than posting a second root beside theirs. ANCHOR TEXT IS THE PAGE'S PLAIN TEXT, NOT ITS MARKDOWN: inline markers are stripped (`**ship it**` is anchored as `ship it`), blocks are joined by single newlines, and prefix/suffix hold at most 32 characters of surrounding context. Quote the passage as a reader sees it, not as get_page returns it. Pass idempotency_key to make retries safe (a repeat returns the original comment instead of posting a duplicate). Use for feedback ON page content; to report problems with tela itself use submit_feedback.",
+		Description: "Comment on a page (editor+). Omit parent_id for a ROOT comment: it needs an `anchor` pinning it to a passage. `exact` (the quoted passage) is enough when that text occurs once on the page; add `prefix`/`suffix` context only to disambiguate a passage that repeats. Pass parent_id to REPLY inside an existing thread (no anchor; replying to a reply is rejected) — that is how you answer a person's comment, rather than posting a second root beside theirs. ANCHOR TEXT IS THE PAGE'S PLAIN TEXT, NOT ITS MARKDOWN: inline markers are stripped (`**ship it**` is anchored as `ship it`), blocks are joined by single newlines, and prefix/suffix hold at most 32 characters of surrounding context. Quote the passage as a reader sees it, not as get_page returns it. Pass idempotency_key to make retries safe (a repeat returns the original comment instead of posting a duplicate). To PROPOSE an edit rather than make it, anchor the passage and pass `suggestion` (its replacement): the person reviewing sees a diff and applies it with one click (or an agent with update_comment apply_suggestion). Pass page_level:true for a thread about the whole page. Write `@username` to mention a space member: they are notified, the same way a person's mention notifies them. Your comments show in the page's margin marked as from an agent, beside the people's threads. Use for feedback ON page content; to report problems with tela itself use submit_feedback.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: &no, DestructiveHint: &no, OpenWorldHint: &no},
 	}, s.mcpAddComment)
 
@@ -297,7 +302,7 @@ func (s *Server) registerMCPTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "update_comment",
 		Title:       "Update comment",
-		Description: "Edit or resolve an existing comment (editor+); pass exactly one of body / resolved. {resolved: true} closes a thread once you have acted on it, {resolved: false} reopens one — idempotent, so re-resolving an already-resolved comment succeeds instead of erroring. Resolve applies to ROOT comments only. {body: ...} rewrites the text and is author-only: it works on comments this key wrote, and is refused on a person's comment. To answer someone rather than close them out, use add_comment with parent_id.",
+		Description: "Edit or resolve an existing comment, or apply its suggested change (editor+); pass exactly one of body / resolved / apply_suggestion. {resolved: true} closes a thread once you have acted on it, {resolved: false} reopens one — idempotent, so re-resolving an already-resolved comment succeeds instead of erroring. Resolve applies to ROOT comments only. {body: ...} rewrites the text and is author-only: it works on comments this key wrote, and is refused on a person's comment. To answer someone rather than close them out, use add_comment with parent_id.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: &no, IdempotentHint: true, DestructiveHint: &no, OpenWorldHint: &no},
 	}, s.mcpUpdateComment)
 
@@ -621,8 +626,9 @@ func (s *Server) mcpListPages(ctx context.Context, req *mcp.CallToolRequest, in 
 // ---- get_page ------------------------------------------------------------
 
 type getPageIn struct {
-	ID     int64  `json:"id" jsonschema:"numeric page id"`
-	Format string `json:"format,omitempty" jsonschema:"'full' (default) returns the markdown body; 'map' returns just the heading outline (section levels + paths) and no body — cheap to read, and each path is a target for patch_page; 'values' — for a SHEET page (sheet=true), returns the computed spreadsheet as self-describing prose (formulas materialized to their numbers, styling stripped) so you read the answers, not the raw =formulas (no effect on non-sheet pages)"`
+	ID      int64  `json:"id" jsonschema:"numeric page id"`
+	Section string `json:"section,omitempty" jsonschema:"return only this section (heading through its sub-sections) as the body, by a path from format:\"map\"; the cheap way to read the part you are about to edit on a long page"`
+	Format  string `json:"format,omitempty" jsonschema:"'full' (default) returns the markdown body; 'map' returns just the heading outline (section levels + paths) and no body — cheap to read, and each path is a target for patch_page; 'values' — for a SHEET page (sheet=true), returns the computed spreadsheet as self-describing prose (formulas materialized to their numbers, styling stripped) so you read the answers, not the raw =formulas (no effect on non-sheet pages)"`
 }
 
 type getPageOut struct {
@@ -652,12 +658,12 @@ type createPageOut struct {
 	Lint string      `json:"lint,omitempty"`
 }
 
-// writePageOut is update_page's result: get_page's envelope plus the same
-// advisory. update_page can't just return getPageOut any more, because the
-// lint has to ride along on the WRITE and not on every read.
+// writePageOut is update_page's result: like create_page, the page's metadata
+// without the body the caller just sent (echoing it doubled every rewrite), plus
+// the lint advisory, which rides on the WRITE and not on every read.
 type writePageOut struct {
-	Page mcpPage `json:"page"`
-	Lint string  `json:"lint,omitempty"`
+	Page createdPage `json:"page"`
+	Lint string      `json:"lint,omitempty"`
 }
 
 func (s *Server) newCreatedPage(ctx context.Context, p models.Page) createdPage {
@@ -686,6 +692,16 @@ func (s *Server) mcpGetPage(ctx context.Context, req *mcp.CallToolRequest, in ge
 		return mcpErr(ae), getPageOut{}, nil
 	}
 	epi := s.pageEpistemic(ctx, p)
+	if in.Section != "" {
+		sections := pageOutline(p.Body)
+		sec := matchSection(sections, in.Section)
+		if sec == nil {
+			return mcpErr(&apiErr{Status: 400, Code: "bad_request", Message: fmt.Sprintf("section %q not found; sections: %s", in.Section, sectionPaths(sections))}), getPageOut{}, nil
+		}
+		body, whole := mcpCapBody(sectionText(p.Body, sec))
+		p.Body = body
+		return nil, getPageOut{Page: mcpPage{Page: p, URL: s.mcpPageURL(ctx, p), Truncated: !whole, Epistemic: epi}}, nil
+	}
 	if in.Format == "map" {
 		sections := pageOutline(p.Body)
 		p.Body = ""
@@ -1147,30 +1163,35 @@ func (s *Server) mcpUpdatePage(ctx context.Context, req *mcp.CallToolRequest, in
 	if ae != nil {
 		return mcpErr(ae), writePageOut{}, nil
 	}
-	out := writePageOut{Page: mcpPage{Page: p, URL: s.mcpPageURL(ctx, p)}, Lint: s.writeAdvisory(ctx, p)}
+	out := writePageOut{Page: s.newCreatedPage(ctx, p), Lint: s.writeAdvisory(ctx, p)}
 	return nil, out, nil
 }
 
 // ---- patch_page (surgical section edit) ----------------------------------
 
 type patchPageIn struct {
-	ID             int64  `json:"id" jsonschema:"page id to patch"`
-	Target         string `json:"target" jsonschema:"the section to edit, by its heading path from get_page format:\"map\" (e.g. 'Setup' or 'Deploy > Production'); the bare heading text also resolves"`
-	Operation      string `json:"operation" jsonschema:"append (add to the end of the section's body), prepend (add right under the heading), replace (swap the section's body, heading kept), or delete (remove the heading and its body). A section means the heading AND EVERYTHING NESTED UNDER IT until the next same-or-higher heading — so replace/delete on a '##' also removes its '###' sub-sections (they come back in the response as removed_subsections), and append lands after the last of them. To edit only the prose under a heading that has sub-sections, target the sub-section instead."`
-	Content        string `json:"content,omitempty" jsonschema:"markdown to insert; omit for delete"`
-	IdempotencyKey string `json:"idempotency_key,omitempty" jsonschema:"optional client-generated key; a retry with the same key returns the original result instead of re-applying the patch"`
-	BaseVersion    *int64 `json:"base_version,omitempty" jsonschema:"optional: the page version you last read. If the page has changed since, the patch is refused with version_conflict; re-read and reapply. Even without it, a patch never overwrites an edit made while it was being applied"`
+	ID             int64      `json:"id" jsonschema:"page id to patch"`
+	Edits          []textEdit `json:"edits,omitempty" jsonschema:"edits mode: find-and-replace edits applied atomically in order; omit target/operation when you pass these"`
+	Target         string     `json:"target,omitempty" jsonschema:"section mode: the section to edit, by its heading path from get_page format:\"map\" (e.g. 'Setup' or 'Deploy > Production'); the bare heading text also resolves"`
+	Operation      string     `json:"operation,omitempty" jsonschema:"append (add to the end of the section's body), prepend (add right under the heading), replace (swap the section's body, heading kept), or delete (remove the heading and its body). A section means the heading AND EVERYTHING NESTED UNDER IT until the next same-or-higher heading — so replace/delete on a '##' also removes its '###' sub-sections (they come back in the response as removed_subsections), and append lands after the last of them. To edit only the prose under a heading that has sub-sections, target the sub-section instead."`
+	Content        string     `json:"content,omitempty" jsonschema:"section mode: markdown to insert; omit for delete"`
+	IdempotencyKey string     `json:"idempotency_key,omitempty" jsonschema:"optional client-generated key; a retry with the same key returns the original result instead of re-applying the patch"`
+	BaseVersion    *int64     `json:"base_version,omitempty" jsonschema:"optional: the page version you last read. If the page has changed since, the patch is refused with version_conflict; re-read and reapply. Even without it, a patch never overwrites an edit made while it was being applied"`
 }
 
-// patchPageOut is get_page's envelope plus the accounting for what the patch
+// patchPageOut is the page's metadata without the body (echoing a long page on
+// every small edit was most of what an edit cost), an excerpt around each change
+// so the caller can confirm it landed, and the accounting for what a section op
 // took with it: a section spans its subtree, so replace/delete can drop nested
 // sub-sections the caller never named. Reporting them is what lets an agent (or
 // the human reading its transcript) notice the loss while it's still cheap to
-// undo — silence was the actual bug, more than the span semantics.
+// undo: silence was the actual bug, more than the span semantics.
 type patchPageOut struct {
-	Page               mcpPage  `json:"page"`
-	RemovedSubsections []string `json:"removed_subsections,omitempty"`
-	Warning            string   `json:"warning,omitempty"`
+	Page               createdPage `json:"page"`
+	Changed            []string    `json:"changed,omitempty"`
+	RemovedSubsections []string    `json:"removed_subsections,omitempty"`
+	Warning            string      `json:"warning,omitempty"`
+	Lint               string      `json:"lint,omitempty"`
 }
 
 func (s *Server) mcpPatchPage(ctx context.Context, req *mcp.CallToolRequest, in patchPageIn) (*mcp.CallToolResult, patchPageOut, error) {
@@ -1190,29 +1211,49 @@ func (s *Server) mcpPatchPage(ctx context.Context, req *mcp.CallToolRequest, in 
 			return mcpErr(&apiErr{Status: 409, Code: "version_conflict", Message: fmt.Sprintf(
 				"page changed since version %d (it is now version %d); read it again and reapply your change", *in.BaseVersion, p.Version)}), patchPageOut{}, nil
 		}
-		patch, err := applyPatch(p.Body, in.Target, in.Operation, in.Content)
-		if err != nil {
-			return mcpErr(&apiErr{Status: 400, Code: "bad_request", Message: err.Error()}), patchPageOut{}, nil
+		var out patchPageOut
+		var newBody string
+		var spans [][2]int
+		switch {
+		case len(in.Edits) > 0 && (in.Target != "" || in.Operation != ""):
+			return mcpErr(&apiErr{Status: 400, Code: "bad_request", Message: "pass either edits, or target + operation, not both"}), patchPageOut{}, nil
+		case len(in.Edits) > 0:
+			var err error
+			if newBody, spans, err = applyTextEdits(p.Body, in.Edits); err != nil {
+				return mcpErr(&apiErr{Status: 400, Code: "bad_request", Message: err.Error()}), patchPageOut{}, nil
+			}
+		case in.Target == "" || in.Operation == "":
+			return mcpErr(&apiErr{Status: 400, Code: "bad_request", Message: "pass edits:[{old_text,new_text}], or target + operation"}), patchPageOut{}, nil
+		default:
+			patch, err := applyPatch(p.Body, in.Target, in.Operation, in.Content)
+			if err != nil {
+				return mcpErr(&apiErr{Status: 400, Code: "bad_request", Message: err.Error()}), patchPageOut{}, nil
+			}
+			newBody = patch.Body
+			out.RemovedSubsections = patch.Removed
+			if len(patch.Removed) > 0 {
+				out.Warning = fmt.Sprintf("%s on %q also removed %d nested sub-section(s): %s. Restore from revisions if that wasn't intended.",
+					in.Operation, patch.Section.Path, len(patch.Removed), strings.Join(patch.Removed, ", "))
+			}
+			if in.Operation != "delete" {
+				if sec := matchSection(pageOutline(newBody), in.Target); sec != nil {
+					out.Changed = []string{capExcerpt(sectionText(newBody, sec))}
+				}
+			}
 		}
 		// Write through the normal update path (agentWrite=true) so the revision,
 		// reindex, agreement and provenance all fire exactly as for any edit.
 		// Always against the version the patch was computed on: an edit landing
 		// between that read and this write is refused, never silently undone.
-		up, ae := s.updatePageCore(ctx, u, k, in.ID, pageUpdateRequest{Body: &patch.Body, BaseVersion: &p.Version}, true)
+		up, ae := s.updatePageCore(ctx, u, k, in.ID, pageUpdateRequest{Body: &newBody, BaseVersion: &p.Version}, true)
 		if ae != nil {
 			return mcpErr(ae), patchPageOut{}, nil
 		}
-		epi := s.pageEpistemic(ctx, up)
-		body, whole := mcpCapBody(up.Body)
-		up.Body = body
-		out := patchPageOut{
-			Page:               mcpPage{Page: up, URL: s.mcpPageURL(ctx, up), Truncated: !whole, Epistemic: epi},
-			RemovedSubsections: patch.Removed,
+		for _, sp := range spans {
+			out.Changed = append(out.Changed, capExcerpt(excerptAround(newBody, sp[0], sp[1], 1)))
 		}
-		if len(patch.Removed) > 0 {
-			out.Warning = fmt.Sprintf("%s on %q also removed %d nested sub-section(s): %s — restore from revisions if that wasn't intended.",
-				in.Operation, patch.Section.Path, len(patch.Removed), strings.Join(patch.Removed, ", "))
-		}
+		out.Page = s.newCreatedPage(ctx, up)
+		out.Lint = s.writeAdvisory(ctx, up)
 		return nil, out, nil
 	})
 }
@@ -1367,16 +1408,18 @@ func (s *Server) mcpRevokeShare(ctx context.Context, req *mcp.CallToolRequest, i
 // ---- add_comment ---------------------------------------------------------
 
 type addCommentAnchor struct {
-	Prefix string `json:"prefix" jsonschema:"text immediately before the anchored span"`
-	Exact  string `json:"exact" jsonschema:"the exact anchored span"`
-	Suffix string `json:"suffix" jsonschema:"text immediately after the anchored span"`
+	Prefix string `json:"prefix,omitempty" jsonschema:"optional: up to 32 characters immediately before the span, to disambiguate a passage that occurs more than once"`
+	Exact  string `json:"exact" jsonschema:"the exact anchored span, as the reader sees it"`
+	Suffix string `json:"suffix,omitempty" jsonschema:"optional: up to 32 characters immediately after the span"`
 }
 
 type addCommentIn struct {
 	PageID         int64             `json:"page_id" jsonschema:"page to comment on"`
 	Anchor         *addCommentAnchor `json:"anchor,omitempty" jsonschema:"text-quote anchor locating the comment in the page's PLAIN TEXT (markdown markers stripped); required for a root comment, omit when replying"`
 	ParentID       *int64            `json:"parent_id,omitempty" jsonschema:"id of the root comment to reply to; omit to start a new thread"`
-	Body           string            `json:"body" jsonschema:"comment text (1-10000 chars)"`
+	Body           string            `json:"body" jsonschema:"comment text (1-10000 chars); may be empty when suggestion says it all"`
+	Suggestion     *string           `json:"suggestion,omitempty" jsonschema:"root only: replacement text for anchor.exact. The page is not changed; a person sees the change as a diff in the thread and applies it with one click"`
+	PageLevel      bool              `json:"page_level,omitempty" jsonschema:"start a thread about the page as a whole, with no anchor"`
 	IdempotencyKey string            `json:"idempotency_key,omitempty" jsonschema:"optional client-generated key; a retry with the same key returns the original result instead of posting a duplicate comment (safe retries after a dropped connection)"`
 }
 
@@ -1395,7 +1438,7 @@ func (s *Server) mcpAddComment(ctx context.Context, req *mcp.CallToolRequest, in
 		return mcpErr(ae), commentOut{}, nil
 	}
 	return mcpIdempotent(ctx, s.DB, u.ID, in.IdempotencyKey, "add_comment", func() (*mcp.CallToolResult, commentOut, error) {
-		cr := commentCreateRequest{Body: in.Body, ParentID: in.ParentID}
+		cr := commentCreateRequest{Body: in.Body, ParentID: in.ParentID, Suggestion: in.Suggestion, PageLevel: in.PageLevel}
 		if in.Anchor != nil {
 			cr.AnchorPrefix = &in.Anchor.Prefix
 			cr.AnchorExact = &in.Anchor.Exact
@@ -1442,6 +1485,8 @@ type updateCommentIn struct {
 	CommentID int64   `json:"comment_id" jsonschema:"id of the comment to update"`
 	Body      *string `json:"body,omitempty" jsonschema:"new comment text (author-only; refused on someone else's comment)"`
 	Resolved  *bool   `json:"resolved,omitempty" jsonschema:"true closes a root thread, false reopens it"`
+	// ApplySuggestion edits the page: the anchored passage becomes the suggestion.
+	ApplySuggestion bool `json:"apply_suggestion,omitempty" jsonschema:"apply this root comment's suggested change to the page (replaces the quoted passage, resolves the thread). Refused if the passage was edited since, occurs more than once, or the page is open in someone's editor right now (try again later)"`
 }
 
 func (s *Server) mcpUpdateComment(ctx context.Context, req *mcp.CallToolRequest, in updateCommentIn) (*mcp.CallToolResult, commentOut, error) {
@@ -1451,6 +1496,17 @@ func (s *Server) mcpUpdateComment(ctx context.Context, req *mcp.CallToolRequest,
 	}
 	if ae := mcpRequireWrite(k); ae != nil {
 		return mcpErr(ae), commentOut{}, nil
+	}
+	if in.ApplySuggestion {
+		if in.Body != nil || in.Resolved != nil {
+			return mcpErr(&apiErr{Status: 400, Code: "bad_request", Message: "apply_suggestion goes alone, without body or resolved"}), commentOut{}, nil
+		}
+		// Agents never force: a person mid-edit wins, the agent retries later.
+		c, _, ae := s.applySuggestionCore(ctx, u, k, in.CommentID, false)
+		if ae != nil {
+			return mcpErr(ae), commentOut{}, nil
+		}
+		return nil, commentOut{Comment: c}, nil
 	}
 	c, ae := s.patchCommentCore(ctx, u, k, in.CommentID, commentPatchRequest{Body: in.Body, Resolved: in.Resolved})
 	// Resolving something already in the requested state is a 409 for the UI,

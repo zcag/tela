@@ -1,0 +1,73 @@
+/* Review surfaces: revision diffs and comment threads. */
+@layer components {
+  .tela-diff-ins {
+    text-decoration: none;
+    color: var(--diff-add-fg);
+    background: color-mix(in srgb, var(--diff-add-fg) 18%, transparent);
+    border-radius: var(--radius-xs);
+  }
+  .tela-diff-del {
+    color: var(--diff-del-fg);
+    background: color-mix(in srgb, var(--diff-del-fg) 14%, transparent);
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in srgb, var(--diff-del-fg) 60%, transparent);
+    border-radius: var(--radius-xs);
+  }
+  .tela-diff-del + .tela-diff-ins {
+    margin-left: var(--space-1);
+  }
+  .tela-diff-removed-block .ProseMirror {
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in srgb, var(--diff-del-fg) 50%, transparent);
+    opacity: 0.75;
+  }
+  /* The passage of the hovered / selected / being-written comment thread,
+     painted over the ordinary comment highlight. */
+  ::highlight(tela-comment-active),
+  ::highlight(tela-comment-flash) {
+    background-color: color-mix(in srgb, var(--comment-anchor-color) 45%, transparent);
+  }
+  /* The add-reaction button stays out of the way until you're on the card
+     (always there on touch, where there is no hover). */
+  .tela-thread-card:hover .tela-react-trigger,
+  .tela-thread-card[data-active] .tela-react-trigger,
+  .tela-react-trigger:focus-visible,
+  .tela-react-trigger[data-state='open'] {
+    opacity: 1;
+  }
+  @media (pointer: coarse) {
+    .tela-react-trigger {
+      opacity: 1;
+    }
+  }
+  /* A passage opened from a copied link (?hl=), until the reader clicks. */
+  ::highlight(tela-linked-passage) {
+    background-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  .tela-selection-bubble {
+    animation: tela-bubble-in var(--duration-fast) var(--ease-out);
+  }
+  @keyframes tela-bubble-in {
+    from {
+      opacity: 0;
+      translate: 0 var(--space-1);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tela-selection-bubble {
+      animation: none;
+    }
+  }
+  .tela-comment-mention {
+    color: var(--accent);
+    font-weight: 500;
+  }
+  /* A diff block holds one markdown fragment: drop the page's top/bottom
+     rhythm so blocks stack like the page they came from. */
+  [aria-label='Rendered diff'] .ProseMirror > :first-child {
+    margin-top: 0;
+  }
+  [aria-label='Rendered diff'] .ProseMirror > :last-child {
+    margin-bottom: 0;
+  }
+}

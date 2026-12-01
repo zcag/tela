@@ -457,6 +457,7 @@ func TestMCP_WriteTools(t *testing.T) {
 	// update_page body → snapshot + new body.
 	var up getPageOut
 	mcpCallJSON(t, ctx, sess, "update_page", map[string]any{"id": pageID, "body": "step one\nstep two"}, &up)
+	mcpCallJSON(t, ctx, sess, "get_page", map[string]any{"id": pageID}, &up)
 	if up.Page.Body != "step one\nstep two" {
 		t.Fatalf("update_page: %+v", up.Page)
 	}

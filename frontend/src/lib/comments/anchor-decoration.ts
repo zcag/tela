@@ -185,12 +185,8 @@ function buildDecorations(
     // decoration so the reviewer can see the passage but it visually
     // recedes vs. open threads.
     if (root.resolved && !showResolved) continue
-    if (!root.anchor_exact) {
-      // Defensive — backend won't return a root without anchor fields. A
-      // non-anchored legacy row should not crash the plugin.
-      resolutions.set(root.id, null)
-      continue
-    }
+    // A page-level thread has no passage: nothing to paint, and not an orphan.
+    if (!root.anchor_exact) continue
     const anchor: CommentAnchor = {
       prefix: root.anchor_prefix ?? '',
       exact: root.anchor_exact,

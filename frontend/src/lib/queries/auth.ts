@@ -31,6 +31,7 @@ export interface AuthUser {
   // Whether to show the sidebar backfill (staleness) dot. Account-level, so it
   // follows the user across devices. Absent on an older server → treat as on.
   show_backfill_dot?: boolean
+  show_selection_actions?: boolean
 }
 
 
@@ -84,11 +85,13 @@ export function useUpdateProfile() {
       display_name?: string
       bio?: string
       show_backfill_dot?: boolean
+      show_selection_actions?: boolean
     }) => {
       return api<{
         display_name?: string
         bio?: string
         show_backfill_dot?: boolean
+        show_selection_actions?: boolean
       }>('/api/users/me', {
         method: 'PATCH',
         body: JSON.stringify(input),

@@ -241,7 +241,20 @@ func (s *Server) pageLink(ctx context.Context, in notificationInput) string {
 	if in.SpaceID != nil {
 		space = *in.SpaceID
 	}
-	return origin + pageAppPath(space, in.SubjectID, s.pageTitle(ctx, in.SubjectID))
+	link := origin + pageAppPath(space, in.SubjectID, s.pageTitle(ctx, in.SubjectID))
+	// A comment notification opens its thread, not just the page.
+	// Data is int64 when built in-process, float64 after a JSON round trip.
+	var thread int64
+	switch t := in.Data["thread_id"].(type) {
+	case int64:
+		thread = t
+	case float64:
+		thread = int64(t)
+	}
+	if thread > 0 {
+		link += "?comment=" + strconv.FormatInt(thread, 10)
+	}
+	return link
 }
 
 // pageTitle is a page's current title ("" when missing). Email links carry the

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // Surgical sub-document editing (T1): instead of an agent re-sending a whole page
@@ -278,4 +279,105 @@ var blankRunRE = regexp.MustCompile(`\n{3,}`)
 
 func collapseBlankRuns(s string) string {
 	return strings.Trim(blankRunRE.ReplaceAllString(s, "\n\n"), "\n") + "\n"
+}
+
+// textEdit is one find/replace in patch_page's `edits` mode: the same contract as
+// a coding agent's own Edit tool (exact old text, unique unless ReplaceAll), so
+// changing a sentence costs the sentence, not the section or the page.
+type textEdit struct {
+	OldText    string `json:"old_text" jsonschema:"exact text to find in the current body, copied from get_page (whitespace included). Must match exactly once unless replace_all; add neighbouring words to make it unique"`
+	NewText    string `json:"new_text" jsonschema:"replacement text; empty deletes old_text"`
+	ReplaceAll bool   `json:"replace_all,omitempty" jsonschema:"replace every occurrence instead of requiring exactly one"`
+}
+
+// applyTextEdits applies edits in order, each against the result of the last, and
+// fails the whole batch on the first edit that doesn't match cleanly. It also
+// returns, per edit, the byte span its replacement occupies in the final body,
+// for the excerpt the tool hands back instead of the whole page.
+func applyTextEdits(body string, edits []textEdit) (string, [][2]int, error) {
+	var spans [][2]int
+	for i, e := range edits {
+		if e.OldText == "" {
+			return "", nil, fmt.Errorf("edits[%d]: old_text is empty", i)
+		}
+		if e.OldText == e.NewText {
+			return "", nil, fmt.Errorf("edits[%d]: old_text and new_text are identical", i)
+		}
+		n := strings.Count(body, e.OldText)
+		switch {
+		case n == 0:
+			return "", nil, fmt.Errorf("edits[%d]: old_text not found in the page%s; copy it exactly from get_page", i, nearMissHint(body, e.OldText))
+		case n > 1 && !e.ReplaceAll:
+			return "", nil, fmt.Errorf("edits[%d]: old_text matches %d places; include more surrounding text so it matches one, or set replace_all", i, n)
+		}
+		off := strings.Index(body, e.OldText)
+		delta := len(e.NewText) - len(e.OldText)
+		for j := range spans {
+			shift := delta * strings.Count(body[:spans[j][0]], e.OldText)
+			spans[j][0] += shift
+			spans[j][1] += shift
+		}
+		spans = append(spans, [2]int{off, off + len(e.NewText)})
+		if e.ReplaceAll {
+			body = strings.ReplaceAll(body, e.OldText, e.NewText)
+		} else {
+			body = strings.Replace(body, e.OldText, e.NewText, 1)
+		}
+	}
+	return body, spans, nil
+}
+
+// nearMissHint names the likeliest cause of a miss: the text exists modulo
+// whitespace (a re-wrapped line, a trimmed indent), the usual way a model's copy
+// drifts from the source.
+func nearMissHint(body, old string) string {
+	squash := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	if strings.Contains(squash(body), squash(old)) {
+		return " (it does match if whitespace is ignored: check line breaks and indentation)"
+	}
+	return ""
+}
+
+// excerptAround returns the whole lines covering body[from:to] plus ctxLines on
+// each side: enough for an agent to confirm an edit landed without the page.
+func excerptAround(body string, from, to, ctxLines int) string {
+	if from < 0 || to > len(body) || from > to {
+		return ""
+	}
+	start := strings.LastIndexByte(body[:from], '\n') + 1
+	for i := 0; i < ctxLines && start > 0; i++ {
+		start = strings.LastIndexByte(body[:start-1], '\n') + 1
+	}
+	stop := to
+	for i := 0; i <= ctxLines && stop < len(body); i++ {
+		j := strings.IndexByte(body[stop:], '\n')
+		if j < 0 {
+			stop = len(body)
+			break
+		}
+		stop += j + 1
+	}
+	return strings.TrimRight(body[start:stop], "\n")
+}
+
+const excerptCap = 1200
+
+// capExcerpt bounds one patch_page excerpt: a section replace can be long, and
+// the point of the excerpt is confirmation, not a second copy of the content.
+func capExcerpt(s string) string {
+	if len(s) <= excerptCap {
+		return s
+	}
+	cut := excerptCap
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "\n…"
+}
+
+// sectionText is a section's full markdown (heading through its subtree), the
+// unit get_page section:... returns.
+func sectionText(body string, sec *pageSection) string {
+	lines := strings.Split(body, "\n")
+	return strings.TrimRight(strings.Join(lines[sec.headingLine:sec.end], "\n"), "\n")
 }

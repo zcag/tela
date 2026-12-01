@@ -48,9 +48,22 @@ import { recordPageView } from '../../lib/recordPageView'
 import { buildWikilinkResolveIndex, pageSlug } from '../../lib/slug'
 import type { TelaProvider } from '../../lib/collab/tela-provider'
 import { captureAnchor, type CommentAnchor } from '../../lib/comments/anchor'
-import { scrollAndFlashPanelThread } from '../../lib/comments/coordination'
+import { scrollAndFlashPanelThread, scrollAndFlashViewAnchor } from '../../lib/comments/coordination'
 import { useReaderCommentAnchor } from '../../lib/comments/useReaderCommentAnchor'
-import { useComments } from '../../lib/comments/use-comments'
+import {
+  useComments,
+  useCreateComment,
+  useApplySuggestion,
+  useDeleteComment,
+  useToggleReaction,
+  useUpdateComment,
+} from '../../lib/comments/use-comments'
+import { CommentMargin } from './comments/CommentMargin'
+import type { DraftMode, DraftSubmit } from './comments/DraftComposer'
+import { markLinkedPassage } from '../../lib/comments/linked-passage'
+import { SelectionBubble } from './comments/SelectionBubble'
+import type { SelectionSnapshot } from '../../lib/comments/selection'
+import { useMarginFits } from './comments/useMarginFits'
 import { useMe } from '../../lib/queries/auth'
 import { useRevision } from '../../lib/queries/page-revisions'
 import { AttachmentStrip } from './AttachmentStrip'
@@ -473,13 +486,20 @@ function PageViewer({
   // onReady time sees an empty hash and the jump silently never happens.
   const locationHash = useLocation({ select: (l) => l.hash })
   const [viewContentEl, setViewContentEl] = useState<HTMLElement | null>(null)
-  const handleViewReady = useCallback(
-    (el: HTMLElement) => {
-      setViewContentEl(el)
-      if (commentsEnabled) setReaderContentEl(el)
-    },
-    [commentsEnabled],
-  )
+  // Every signed-in reader gets the selection actions (viewers: Copy link and
+  // Ask), so the reader root is tracked for all of them.
+  const handleViewReady = useCallback((el: HTMLElement) => {
+    setViewContentEl(el)
+    setReaderContentEl(el)
+  }, [])
+  // ?hl= (a copied passage link) and ?comment= (a thread link, notifications).
+  const { hl: linkedPassage, comment: linkedThread } = useSearch({
+    from: '/_app/spaces/$spaceId/pages/$pageId/{-$slug}',
+  })
+  useEffect(() => {
+    if (!viewContentEl || !linkedPassage) return
+    return markLinkedPassage(viewContentEl, linkedPassage)
+  }, [viewContentEl, linkedPassage])
   useEffect(() => {
     if (viewContentEl && locationHash) scrollToHashIn(viewContentEl, locationHash)
   }, [viewContentEl, locationHash])
@@ -499,12 +519,150 @@ function PageViewer({
   )
   const commentThreads = commentsQuery.data ?? null
 
+  // Comments live in a margin beside the text when the window has room for
+  // one (and a mouse); otherwise in the side sheet.
+  const marginFits = useMarginFits(contentRef)
+  const [marginHidden, setMarginHidden] = useState(false)
+  const marginOn = commentsEnabled && marginFits && !marginHidden && me.data != null
+  const [activeThread, setActiveThread] = useState<number | null>(null)
+  // A thread being written in the margin: on a selected passage, or 'page'
+  // for one about the whole page.
+  const [draft, setDraft] = useState<SelectionSnapshot | 'page' | null>(null)
+  const [draftMode, setDraftMode] = useState<DraftMode>('comment')
+  const marginDraft = useMemo(
+    () => (draft === 'page' ? { range: null, preview: '' } : draft ? { ...draft, mode: draftMode } : null),
+    [draft, draftMode],
+  )
+  const [composeSignal, setComposeSignal] = useState(0)
+  const meForComments = me.data ?? { id: 0, username: '' }
+  const createComment = useCreateComment(page.id, meForComments)
+  const updateComment = useUpdateComment(page.id)
+  const deleteComment = useDeleteComment(page.id)
+  const toggleReaction = useToggleReaction(page.id, meForComments)
+  const applySuggestion = useApplySuggestion(page.id)
+  const threadActions = useMemo(
+    () => ({
+      onReply: async (rootId: number, body: string) => {
+        await createComment.mutateAsync({ body, parent_id: rootId })
+      },
+      onEdit: async (id: number, body: string) => {
+        await updateComment.mutateAsync({ id, body })
+      },
+      onDelete: async (id: number) => {
+        await deleteComment.mutateAsync({ id })
+      },
+      onToggleResolved: async (id: number, resolved: boolean) => {
+        await updateComment.mutateAsync({ id, resolved })
+      },
+      onReact: (id: number, emoji: string) => toggleReaction.mutate({ id, emoji }),
+      onApply: async (id: number, force?: boolean) => {
+        await applySuggestion.mutateAsync({ id, force })
+      },
+    }),
+    [createComment, updateComment, deleteComment, toggleReaction, applySuggestion],
+  )
+  const startComment = useCallback(
+    (snap: SelectionSnapshot, mode: DraftMode = 'comment') => {
+      setDraftMode(mode)
+      if (marginFits) {
+        setMarginHidden(false)
+        setActiveThread(null)
+        setDraft(snap)
+        return
+      }
+      setGraphOpen(false)
+      setCommentsOpen(true)
+      setComposeSignal((n) => n + 1)
+    },
+    [marginFits],
+  )
+  const copyPassageLink = useCallback((snap: SelectionSnapshot) => {
+    const url = new URL(window.location.href)
+    url.search = ''
+    url.hash = ''
+    url.searchParams.set('hl', snap.anchor.exact.slice(0, 300))
+    void navigator.clipboard
+      .writeText(url.toString())
+      .then(() => toast({ title: 'Link to this passage copied', variant: 'success' }))
+      .catch(() => toast({ title: "Couldn't copy the link", variant: 'destructive' }))
+  }, [])
+  const askAbout = useCallback(
+    (snap: SelectionSnapshot) => {
+      const quote = snap.anchor.exact.replace(/\s+/g, ' ').slice(0, 400)
+      void navigate({
+        to: '/ask',
+        search: { q: `About "${quote}" in "${page.title}": `, space: spaceId },
+      })
+    },
+    [navigate, page.title, spaceId],
+  )
+  // A thread link (?comment=) opens that thread once the threads are loaded.
+  const openedLinkedThread = useRef<number | null>(null)
+  const submitDraft = useCallback(
+    async ({ body, suggestion }: DraftSubmit) => {
+      if (!draft) return
+      const created = await createComment.mutateAsync(
+        draft === 'page'
+          ? { body, page_level: true }
+          : {
+              body,
+              suggestion,
+              anchor_prefix: draft.anchor.prefix,
+              anchor_exact: draft.anchor.exact,
+              anchor_suffix: draft.anchor.suffix,
+            },
+      )
+      setDraft(null)
+      document.getSelection()?.removeAllRanges()
+      if (created?.id) setActiveThread(created.id)
+    },
+    [draft, createComment],
+  )
+  const openThread = useCallback(
+    (id: number) => {
+      setActiveThread(id)
+      setDraft(null)
+      if (marginFits) {
+        setMarginHidden(false)
+        return
+      }
+      setGraphOpen(false)
+      setCommentsOpen(true)
+    },
+    [marginFits],
+  )
+  useEffect(() => {
+    if (!linkedThread || !commentThreads || openedLinkedThread.current === linkedThread) return
+    const t = commentThreads.find((x) => x.root.id === linkedThread)
+    if (!t) return
+    openedLinkedThread.current = linkedThread
+    // After this render, once the highlights for the thread exist to scroll to.
+    requestAnimationFrame(() => {
+      if (t.root.resolved) setShowResolvedComments(true)
+      openThread(linkedThread)
+      requestAnimationFrame(() => scrollAndFlashViewAnchor(linkedThread))
+    })
+  }, [linkedThread, commentThreads, openThread])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      setActiveThread(null)
+      setDraft(null)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+
   // The two side panels are mutually exclusive. Named so the header bar and the
   // compact "•••" menu can share one handler instead of duplicating the pairing.
   const openComments = useCallback(() => {
+    if (marginFits) {
+      setMarginHidden((h) => !h)
+      return
+    }
     setGraphOpen(false)
     setCommentsOpen(true)
-  }, [])
+  }, [marginFits])
   const openGraph = useCallback(() => {
     handleCommentsOpenChange(false)
     setGraphOpen(true)
@@ -777,7 +935,8 @@ function PageViewer({
            touch so a pinch-zoomed page pans; see the app shell in router.tsx. */
         className="flex-1 overflow-y-auto overflow-x-clip min-h-0 pointer-coarse:overflow-visible"
       >
-        <div className={PAGE_CONTENT_CLASS}>
+        <div className={cn(marginOn && 'flex items-start justify-center gap-[var(--space-6)] pr-[var(--space-6)]')}>
+        <div className={cn(PAGE_CONTENT_CLASS, marginOn && 'max-w-[46rem] mx-0 min-w-0 flex-1')}>
         <WikilinkHoverPreview containerRef={contentRef} />
         <SummaryTitle
           summary={summary}
@@ -818,10 +977,7 @@ function PageViewer({
             resolveWikilink={resolveWikilink}
             pageHref={pageHref}
             commentThreads={commentsEnabled ? commentThreads : null}
-            onCommentClick={() => {
-              setGraphOpen(false)
-              setCommentsOpen(true)
-            }}
+            onCommentClick={openThread}
             // Hand the rendered root to the selection bridge so a passage the
             // reader highlights can be anchored into a new comment, and honour
             // a deep-link hash now that the headings exist.
@@ -842,6 +998,36 @@ function PageViewer({
 
         <LocalGraphCard pageId={page.id} />
         </div>
+        {marginOn && me.data ? (
+          <div className="w-[17rem] shrink-0 pt-[var(--space-7)]">
+            <CommentMargin
+              contentEl={readerContentEl}
+              threads={commentThreads ?? []}
+              showResolved={showResolvedComments}
+              onShowResolvedChange={setShowResolvedComments}
+              activeId={activeThread}
+              onActivate={(id) => {
+                setDraft(null)
+                setActiveThread(id)
+              }}
+              draft={marginDraft}
+              loadState={commentsQuery.isLoading ? 'loading' : commentsQuery.isError ? 'error' : 'ready'}
+              onDraftSubmit={submitDraft}
+              onDraftCancel={() => setDraft(null)}
+              onStartPageComment={() => {
+                setActiveThread(null)
+                setDraft('page')
+              }}
+              meId={me.data.id}
+              meUsername={me.data.username}
+              pageId={page.id}
+              isSpaceOwner={isSpaceOwner}
+              spaceId={spaceId}
+              {...threadActions}
+            />
+          </div>
+        ) : null}
+        </div>
       </div>
       )}
 
@@ -861,9 +1047,26 @@ function PageViewer({
         />
       ) : null}
 
-      {commentsEnabled && me.data ? (
+      {me.data ? (
+        <SelectionBubble
+          root={readerContentEl}
+          show={me.data.show_selection_actions ?? true}
+          onComment={commentsEnabled ? startComment : undefined}
+          onSuggest={commentsEnabled ? (s) => startComment(s, 'suggest') : undefined}
+          onCopyLink={copyPassageLink}
+          onAsk={askAbout}
+        />
+      ) : null}
+
+      {commentsEnabled && me.data && !marginOn ? (
         <CommentsPanel
           pageId={page.id}
+          spaceId={spaceId}
+          surface="reader"
+          activeId={activeThread}
+          onActiveChange={setActiveThread}
+          composeFocusSignal={composeSignal}
+          composeMode={draftMode}
           open={commentsOpen}
           onOpenChange={handleCommentsOpenChange}
           // Selecting a passage in the reader snapshots its anchor; the composer
@@ -2098,6 +2301,7 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
       {roleResolved && !isViewer && !isDraftMode && me.data ? (
         <CommentsPanel
           pageId={page.id}
+          spaceId={page.space_id}
           open={commentsOpen}
           onOpenChange={setCommentsOpen}
           hasSelection={!selectionEmpty}

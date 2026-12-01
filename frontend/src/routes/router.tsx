@@ -594,8 +594,8 @@ const spaceIndexRoute = createRoute({
 // so `?draft=` survives canonicalisation between them.
 function validatePageSearch(
   search: Record<string, unknown>,
-): { draft?: number; edit?: boolean; view?: 'read' } {
-  const out: { draft?: number; edit?: boolean; view?: 'read' } = {}
+): { draft?: number; edit?: boolean; view?: 'read'; hl?: string; comment?: number } {
+  const out: { draft?: number; edit?: boolean; view?: 'read'; hl?: string; comment?: number } = {}
   const raw = search.draft
   if (raw != null) {
     const n = typeof raw === 'number' ? raw : Number(raw)
@@ -610,6 +610,11 @@ function validatePageSearch(
   // page URL's slug / copy-share / OG behaviour is preserved. ?edit wins when
   // both are present (see PageView precedence).
   if (search.view === 'read') out.view = 'read'
+  // ?hl=<text> marks a quoted passage (Copy link on a selection); ?comment=<id>
+  // opens that thread (Copy link on a thread, comment notifications).
+  if (typeof search.hl === 'string' && search.hl) out.hl = search.hl.slice(0, 2000)
+  const c = Number(search.comment)
+  if (Number.isFinite(c) && c > 0) out.comment = c
   return out
 }
 

@@ -92,6 +92,8 @@ type Comment struct {
 	ParentID     *int64  `json:"parent_id"`
 	AuthorID     int64   `json:"author_id"`
 	AuthorName   string  `json:"author_username"`
+	AuthorLabel  string  `json:"author_display_name,omitempty"`
+	Via          string  `json:"via,omitempty"`
 	Body         string  `json:"body"`
 	AnchorPrefix *string `json:"anchor_prefix,omitempty"`
 	AnchorExact  *string `json:"anchor_exact,omitempty"`
@@ -102,4 +104,16 @@ type Comment struct {
 	ResolvedName *string `json:"resolved_by_username,omitempty"`
 	CreatedAt    string  `json:"created_at"`
 	UpdatedAt    string  `json:"updated_at"`
+	// Suggestion is replacement text a root proposes for its anchored passage;
+	// SuggestionAppliedAt/By are set once an editor applied it.
+	Suggestion          *string           `json:"suggestion,omitempty"`
+	SuggestionAppliedAt *string           `json:"suggestion_applied_at,omitempty"`
+	SuggestionAppliedBy *string           `json:"suggestion_applied_by_username,omitempty"`
+	Reactions           []CommentReaction `json:"reactions,omitempty"`
+}
+
+// CommentReaction is one emoji on a comment and who left it.
+type CommentReaction struct {
+	Emoji string   `json:"emoji"`
+	Users []string `json:"users"`
 }

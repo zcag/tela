@@ -1,6 +1,6 @@
 import { useEffect, type RefObject } from 'react'
-import { resolveAnchor } from './anchor'
-import { buildTextMap, rangeFor } from './view-anchor'
+import { resolveViewAnchors } from './view-anchor'
+import { viewAnchorRanges } from './coordination'
 import type { CommentThread } from './use-comments'
 
 // Paint comment-anchor highlights in the read-only view using the CSS Custom
@@ -44,25 +44,10 @@ export function useCommentHighlights(
       return
     }
 
-    const { text, segs } = buildTextMap(root)
-    const ranges: Range[] = []
-    const byThread: { id: number; range: Range }[] = []
-    for (const t of threads) {
-      if (t.root.resolved) continue
-      const exact = t.root.anchor_exact ?? ''
-      if (!exact) continue
-      const res = resolveAnchor(text, {
-        prefix: t.root.anchor_prefix ?? '',
-        exact,
-        suffix: t.root.anchor_suffix ?? '',
-      })
-      if (!res) continue
-      const r = rangeFor(segs, res.from, res.to)
-      if (r) {
-        ranges.push(r)
-        byThread.push({ id: t.root.id, range: r })
-      }
-    }
+    const byThread = resolveViewAnchors(root, threads)
+    const ranges = byThread.map((x) => x.range)
+    viewAnchorRanges.clear()
+    for (const { id, range } of byThread) viewAnchorRanges.set(id, range)
 
     if (ranges.length === 0) {
       reg.delete(HIGHLIGHT_NAME)
@@ -74,6 +59,9 @@ export function useCommentHighlights(
     // (no events), so hit-test the click point against the resolved ranges.
     const onClick = (e: MouseEvent) => {
       if (!onCommentClick) return
+      // The end of a drag-to-select is a click too; selecting text over a
+      // highlight must not open its thread.
+      if (!(document.getSelection()?.isCollapsed ?? true)) return
       const caret = document.caretRangeFromPoint?.(e.clientX, e.clientY)
       if (!caret) return
       for (const { id, range } of byThread) {

@@ -12,6 +12,8 @@
 // class via the force-reflow trick so the animation restarts on repeated
 // clicks. No React, no Yjs, no PM.
 
+import { paintHighlight } from './active-highlight'
+
 const FLASH_CLASS = 'is-flash'
 const FLASH_MS = 600
 
@@ -51,14 +53,30 @@ export function scrollAndFlashBodyAnchor(threadId: number): boolean {
 // means the row's bounding rect may not be settled in the first frame;
 // callers typically wrap with a short setTimeout/requestAnimationFrame.
 export function scrollAndFlashPanelThread(threadId: number): boolean {
-  // Panel rows are <li data-comment-thread-id="N"> (CommentThread.tsx).
-  // Scoping by tag distinguishes from body decoration spans.
+  // Thread cards (ThreadCard.tsx); the class distinguishes them from the
+  // editor's body decoration spans, which carry the same data attribute.
   const el = document.querySelector<HTMLElement>(
-    `li[data-comment-thread-id="${cssEscape(threadId)}"]`,
+    `.tela-thread-card[data-comment-thread-id="${cssEscape(threadId)}"]`,
   )
   if (!el) return false
   el.scrollIntoView({ behavior: 'smooth', block: 'center' })
   reflashClass(el, FLASH_CLASS, FLASH_MS)
+  return true
+}
+
+// The reader paints its highlights without DOM nodes, so the ranges it
+// resolved are kept here (by useCommentHighlights) for the panel to scroll to.
+export const viewAnchorRanges = new Map<number, Range>()
+
+// Reader twin of scrollAndFlashBodyAnchor: scroll the painted passage of
+// `threadId` into view and mark it for a moment.
+export function scrollAndFlashViewAnchor(threadId: number): boolean {
+  const range = viewAnchorRanges.get(threadId)
+  const el = range?.startContainer.parentElement
+  if (!range || !el) return false
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  const clear = paintHighlight('tela-comment-flash', range)
+  window.setTimeout(() => clear?.(), 1200)
   return true
 }
 

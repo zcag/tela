@@ -1,4 +1,5 @@
-import { anchorFromText, type CommentAnchor } from './anchor'
+import { anchorFromText, resolveAnchor, type CommentAnchor } from './anchor'
+import type { CommentThread } from './use-comments'
 
 // Shared DOM↔plain-text projection for the read-only view (MarkdownView). The
 // reader has no ProseMirror doc, so "the document text" is the concatenation of
@@ -115,4 +116,26 @@ export function anchorForSelection(
   } catch {
     return null
   }
+}
+
+// Every open thread's passage as a live Range in the rendered view. Shared by
+// the highlight painter and the margin, which lays threads out beside them.
+export function resolveViewAnchors(
+  root: HTMLElement,
+  threads: CommentThread[],
+  includeResolved = false,
+): { id: number; range: Range }[] {
+  const { text, segs } = buildTextMap(root)
+  const out: { id: number; range: Range }[] = []
+  for (const t of threads) {
+    if ((t.root.resolved && !includeResolved) || !t.root.anchor_exact) continue
+    const res = resolveAnchor(text, {
+      prefix: t.root.anchor_prefix ?? '',
+      exact: t.root.anchor_exact,
+      suffix: t.root.anchor_suffix ?? '',
+    })
+    const r = res && rangeFor(segs, res.from, res.to)
+    if (r) out.push({ id: t.root.id, range: r })
+  }
+  return out
 }

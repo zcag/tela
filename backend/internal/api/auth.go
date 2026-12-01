@@ -21,18 +21,19 @@ type authLoginRequest struct {
 }
 
 type authUserDTO struct {
-	ID              int64     `json:"id"`
-	Username        string    `json:"username"`
-	DisplayName     string    `json:"display_name"`
-	Email           *string   `json:"email"`
-	EmailVerified   bool      `json:"email_verified"`
-	IsInstanceAdmin bool      `json:"is_instance_admin"`
-	Bio             string    `json:"bio"`
-	Trial           *trialDTO `json:"trial,omitempty"`            // active trial in its notify window, else nil
-	FeedbackUnseen  *int      `json:"feedback_unseen,omitempty"`  // unread feedback count (instance admins only)
-	UpdateAvailable string    `json:"update_available,omitempty"` // newer tela release (self-host instance admins only)
-	MCPConnected    bool      `json:"mcp_connected"`              // has ever made an authenticated MCP request
-	ShowBackfillDot bool      `json:"show_backfill_dot"`          // sidebar staleness dot opt-out (default true)
+	ID                   int64     `json:"id"`
+	Username             string    `json:"username"`
+	DisplayName          string    `json:"display_name"`
+	Email                *string   `json:"email"`
+	EmailVerified        bool      `json:"email_verified"`
+	IsInstanceAdmin      bool      `json:"is_instance_admin"`
+	Bio                  string    `json:"bio"`
+	Trial                *trialDTO `json:"trial,omitempty"`            // active trial in its notify window, else nil
+	FeedbackUnseen       *int      `json:"feedback_unseen,omitempty"`  // unread feedback count (instance admins only)
+	UpdateAvailable      string    `json:"update_available,omitempty"` // newer tela release (self-host instance admins only)
+	MCPConnected         bool      `json:"mcp_connected"`              // has ever made an authenticated MCP request
+	ShowBackfillDot      bool      `json:"show_backfill_dot"`          // sidebar staleness dot opt-out (default true)
+	ShowSelectionActions bool      `json:"show_selection_actions"`     // actions popover on text selection (default true)
 }
 
 // trialDTO drives the in-app trial banner. Ended distinguishes "ends soon" from
@@ -216,10 +217,10 @@ func (s *Server) Me(w http.ResponseWriter, r *http.Request) {
 	var mcpSeen sql.NullString
 	// Default the dot ON, so a failed read degrades to today's behaviour rather
 	// than silently hiding a signal the user never asked to hide.
-	showBackfillDot := 1
+	showBackfillDot, showSelectionActions := 1, 1
 	_ = s.DB.QueryRowContext(r.Context(),
-		`SELECT display_name, bio, mcp_last_seen_at, show_backfill_dot FROM users WHERE id = $1`, u.ID).
-		Scan(&displayName, &bio, &mcpSeen, &showBackfillDot)
+		`SELECT display_name, bio, mcp_last_seen_at, show_backfill_dot, show_selection_actions FROM users WHERE id = $1`, u.ID).
+		Scan(&displayName, &bio, &mcpSeen, &showBackfillDot, &showSelectionActions)
 
 	dto := authUserDTO{
 		ID:          u.ID,
@@ -228,12 +229,13 @@ func (s *Server) Me(w http.ResponseWriter, r *http.Request) {
 		Email:       email,
 		// A live session implies the account cleared the login email gate
 		// (or has no email at all), so an email here is a confirmed one.
-		EmailVerified:   u.Email != "",
-		IsInstanceAdmin: u.IsInstanceAdmin,
-		Bio:             bio,
-		Trial:           s.userTrialStatus(r.Context(), u.ID),
-		MCPConnected:    mcpSeen.Valid,
-		ShowBackfillDot: showBackfillDot != 0,
+		EmailVerified:        u.Email != "",
+		IsInstanceAdmin:      u.IsInstanceAdmin,
+		Bio:                  bio,
+		Trial:                s.userTrialStatus(r.Context(), u.ID),
+		MCPConnected:         mcpSeen.Valid,
+		ShowBackfillDot:      showBackfillDot != 0,
+		ShowSelectionActions: showSelectionActions != 0,
 	}
 	// Unread feedback badge — instance admins only (the inbox is admin-gated).
 	if u.IsInstanceAdmin {

@@ -32,6 +32,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '../ui/tooltip'
+import { Checkbox } from '../ui/checkbox'
 import { cn } from '../../lib/utils'
 
 const MIN_PASSWORD_LEN = 8
@@ -44,6 +45,8 @@ export function SettingsProfileTab() {
       <DisplayNameSection />
       <Separator />
       <BioSection />
+      <Separator />
+      <ReadingSection />
       <Separator />
       <ChangePasswordSection />
       <Separator />
@@ -98,6 +101,39 @@ function AccountSection() {
           {me.data?.username ?? '—'}
         </span>
       </div>
+    </section>
+  )
+}
+
+// Reading preferences, saved on the account so they follow you across devices.
+function ReadingSection() {
+  const me = useMe()
+  const update = useUpdateProfile()
+  const shown = me.data?.show_selection_actions ?? true
+  return (
+    <section aria-labelledby="settings-reading" className="flex flex-col gap-[var(--space-3)]">
+      <SectionHeader title="Reading" />
+      <label
+        id="settings-reading"
+        className="flex items-start gap-[var(--space-3)] rounded-[var(--radius-md)] border border-[var(--border-subtle)] px-[var(--space-4)] py-[var(--space-3)] max-w-[40rem]"
+      >
+        <Checkbox
+          checked={shown}
+          disabled={me.isLoading || update.isPending}
+          aria-label="Show actions when I select text"
+          onCheckedChange={(v) => update.mutate({ show_selection_actions: v === true })}
+          className="mt-[2px]"
+        />
+        <span className="flex flex-col gap-[1px]">
+          <span className="text-[length:var(--text-sm)] text-[var(--text-primary)] font-medium">
+            Show actions when I select text
+          </span>
+          <span className="text-[length:var(--text-xs)] text-[var(--text-muted)]">
+            Comment, Suggest edit, Copy link and Ask appear over text you select on a page. With
+            this off, Ctrl/Cmd+Alt+M still comments on a selection.
+          </span>
+        </span>
+      </label>
     </section>
   )
 }

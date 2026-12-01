@@ -55,6 +55,7 @@ func TestMCP_AgentWriteResetsCollabOverlay(t *testing.T) {
 	}
 	var up getPageOut
 	mcpCallJSON(t, ctx, sess, "update_page", map[string]any{"id": pageID, "body": "v2-from-agent"}, &up)
+	mcpCallJSON(t, ctx, sess, "get_page", map[string]any{"id": pageID}, &up)
 	if up.Page.Body != "v2-from-agent" {
 		t.Fatalf("body not updated: %q", up.Page.Body)
 	}

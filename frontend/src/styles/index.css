@@ -11,6 +11,7 @@
 @import './pdf.css';
 @import './zoom.css';
 @import './keys.css';
+@import './review.css';
 
 @layer base {
   html,

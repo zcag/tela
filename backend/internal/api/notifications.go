@@ -13,6 +13,7 @@ import (
 
 	"github.com/zcag/tela/backend/internal/auth"
 	"github.com/zcag/tela/backend/internal/mailer"
+	"github.com/zcag/tela/backend/internal/models"
 )
 
 // Notifications: "something happened that a specific user should know about."
@@ -223,6 +224,75 @@ func (s *Server) notifyPageMentions(ctx context.Context, actor *auth.User, pageI
 	s.emitNotifications(ctx, out...)
 }
 
+// commentMentionRE matches `@username` in a comment body: plain text, so a
+// person typing in the composer and an agent writing through MCP use the same
+// form. Usernames are resolved against the space's members, so an `@` in an
+// email address or a stray handle that matches nobody notifies no one.
+var commentMentionRE = regexp.MustCompile(`(?:^|[^\w@.])@([A-Za-z0-9][A-Za-z0-9_.-]*[A-Za-z0-9_]|[A-Za-z0-9])`)
+
+func parseCommentMentions(body string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, m := range commentMentionRE.FindAllStringSubmatch(body, -1) {
+		name := strings.ToLower(m[1])
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// notifyCommentMentions sends a `mention` notification to each space editor or
+// owner (comments don't exist for viewers, so neither may their text reach one)
+// named with @username in a comment, except its author and skipUserID (the
+// author of the thread being replied to, who gets a comment_reply instead).
+// One per (comment, user): editing a comment notifies only the newly mentioned.
+func (s *Server) notifyCommentMentions(ctx context.Context, actor *auth.User, c models.Comment, spaceID int64, title string, skipUserID int64) {
+	names := parseCommentMentions(c.Body)
+	if len(names) == 0 {
+		return
+	}
+	ph := make([]string, len(names))
+	args := []any{spaceID, actor.ID, skipUserID}
+	for i, n := range names {
+		args = append(args, n)
+		ph[i] = "$" + strconv.Itoa(i+4)
+	}
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT DISTINCT u.id FROM users u
+		  JOIN space_access sa ON sa.user_id = u.id AND sa.space_id = $1 AND sa.role IN ('owner', 'editor')
+		 WHERE u.id <> $2 AND u.id <> $3 AND lower(u.username) IN (`+strings.Join(ph, ",")+`)`, args...)
+	if err != nil {
+		slog.Error("notify comment mentions: resolve recipients", "comment_id", c.ID, "err", err)
+		return
+	}
+	defer rows.Close()
+	actorID := actor.ID
+	threadID := c.ID
+	if c.ParentID != nil {
+		threadID = *c.ParentID
+	}
+	var out []notificationInput
+	for rows.Next() {
+		var uid int64
+		if err := rows.Scan(&uid); err != nil {
+			return
+		}
+		out = append(out, notificationInput{
+			UserID:      uid,
+			Type:        notifMention,
+			ActorID:     &actorID,
+			SubjectKind: "page",
+			SubjectID:   c.PageID,
+			SpaceID:     &spaceID,
+			Data:        map[string]any{"page_title": title, "actor_username": actor.Username, "snippet": cleanSnippet(c.Body), "thread_id": threadID},
+			DedupKey:    "mention:comment:" + strconv.FormatInt(c.ID, 10) + ":" + strconv.FormatInt(uid, 10),
+		})
+	}
+	s.emitNotifications(ctx, out...)
+}
+
 // notifyPageUpdate emits a `page_updated` notification to everyone following the
 // page (directly) or its space — except the editor, and only to users who still
 // have access. CollapseUnread keeps it to one unread "this page changed" per
@@ -347,7 +417,7 @@ func (s *Server) notifySpaceAdded(ctx context.Context, actor *auth.User, addedUs
 // notifyCommentReply tells the author of a root comment that someone replied.
 // Skips self-replies; re-gates the recipient through space_access (they authored
 // a comment there, but access can be revoked). One notification per reply.
-func (s *Server) notifyCommentReply(ctx context.Context, replier *auth.User, pageID, parentAuthorID int64, replyBody string) {
+func (s *Server) notifyCommentReply(ctx context.Context, replier *auth.User, pageID, threadID, parentAuthorID int64, replyBody string) {
 	if parentAuthorID == replier.ID {
 		return
 	}
@@ -373,7 +443,7 @@ func (s *Server) notifyCommentReply(ctx context.Context, replier *auth.User, pag
 		SubjectKind: "page",
 		SubjectID:   pageID,
 		SpaceID:     &spaceID,
-		Data:        map[string]any{"page_title": title, "actor_username": replier.Username, "snippet": cleanSnippet(replyBody)},
+		Data:        map[string]any{"page_title": title, "actor_username": replier.Username, "snippet": cleanSnippet(replyBody), "thread_id": threadID},
 	})
 }
 
