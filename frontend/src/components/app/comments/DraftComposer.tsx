@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { MessageSquare, WandSparkles } from 'lucide-react'
 import { cn } from '../../../lib/utils'
 import { CommentInput } from './CommentInput'
@@ -32,6 +32,7 @@ export function DraftComposer({
   const [suggestion, setSuggestion] = useState(quote ?? '')
   // Emptying the passage suggests deleting it.
   const changed = suggestion !== quote
+  const submitRef = useRef<(() => void) | null>(null)
 
   return (
     <div
@@ -77,6 +78,12 @@ export function DraftComposer({
         <textarea
           value={suggestion}
           onChange={(e) => setSuggestion(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault()
+              submitRef.current?.()
+            }
+          }}
           aria-label="Suggested text"
           rows={3}
           autoFocus
@@ -94,6 +101,7 @@ export function DraftComposer({
         spaceId={spaceId}
         draftKey={draftKey}
         allowEmpty={mode === 'suggest' && changed}
+        submitRef={submitRef}
         placeholder={mode === 'suggest' ? 'Why? (optional)' : quote == null ? 'Start a discussion about this page' : undefined}
         submitLabel={mode === 'suggest' ? 'Suggest' : 'Comment'}
         onCancel={onCancel}

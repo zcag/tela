@@ -19,6 +19,8 @@ interface CommentInputProps {
   draftKey?: string
   // Submit without text (a suggested edit carries its own content).
   allowEmpty?: boolean
+  // Lets a sibling field (the suggested text) send with Ctrl/Cmd+Enter too.
+  submitRef?: React.RefObject<(() => void) | null>
 }
 
 const DRAFT_PREFIX = 'tela:comment-draft:'
@@ -61,6 +63,7 @@ export function CommentInput({
   compact = false,
   draftKey,
   allowEmpty = false,
+  submitRef,
 }: CommentInputProps) {
   const [body, setBodyState] = useState(() => initial || loadDraft(draftKey))
   const setBody = (v: string) => {
@@ -124,6 +127,14 @@ export function CommentInput({
       setBusy(false)
     }
   }
+
+  useEffect(() => {
+    if (!submitRef) return
+    submitRef.current = () => void submit()
+    return () => {
+      submitRef.current = null
+    }
+  })
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
