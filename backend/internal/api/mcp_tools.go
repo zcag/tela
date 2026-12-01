@@ -664,6 +664,7 @@ type createPageOut struct {
 type writePageOut struct {
 	Page createdPage `json:"page"`
 	Lint string      `json:"lint,omitempty"`
+	Hint string      `json:"hint,omitempty"`
 }
 
 func (s *Server) newCreatedPage(ctx context.Context, p models.Page) createdPage {
@@ -1157,6 +1158,14 @@ func (s *Server) mcpUpdatePage(ctx context.Context, req *mcp.CallToolRequest, in
 	if ae := mcpRequireWrite(k); ae != nil {
 		return mcpErr(ae), writePageOut{}, nil
 	}
+	var oldBody string
+	if in.Body != nil {
+		cur, ae := s.getPageCore(ctx, u, k, in.ID)
+		if ae != nil {
+			return mcpErr(ae), writePageOut{}, nil
+		}
+		oldBody = cur.Body
+	}
 	// agentWrite=true: an agent rewriting the body must invalidate the Yjs collab
 	// overlay so live/next editors see it instead of stale CRDT state.
 	p, ae := s.updatePageCore(ctx, u, k, in.ID, pageUpdateRequest{Title: in.Title, Body: in.Body, Props: in.Props, Status: in.Status, BaseVersion: in.BaseVersion}, true)
@@ -1164,7 +1173,24 @@ func (s *Server) mcpUpdatePage(ctx context.Context, req *mcp.CallToolRequest, in
 		return mcpErr(ae), writePageOut{}, nil
 	}
 	out := writePageOut{Page: s.newCreatedPage(ctx, p), Lint: s.writeAdvisory(ctx, p)}
+	if in.Body != nil {
+		if changed, total, small := smallRewrite(oldBody, *in.Body); small {
+			out.Hint = fmt.Sprintf("This resent the whole page (%d KB) to change %d of %d lines. For a change this size use patch_page with edits:[{old_text,new_text}]: it sends only the changed text.", (len(*in.Body)+1023)/1024, changed, total)
+			mcpEventNote(ctx, fmt.Sprintf("small rewrite %d/%d lines, %d B", changed, total, len(*in.Body)))
+		}
+	}
 	return nil, out, nil
+}
+
+// smallRewrite reports whether a full-body update_page changed little enough of
+// a sizeable page that patch_page edits would have carried it.
+func smallRewrite(oldBody, newBody string) (changed, total int, small bool) {
+	if len(oldBody) < 2048 || oldBody == newBody {
+		return 0, 0, false
+	}
+	add, del := roughLineDelta(strings.Split(oldBody, "\n"), strings.Split(newBody, "\n"))
+	changed, total = max(add, del), strings.Count(oldBody, "\n")+1
+	return changed, total, changed > 0 && changed*5 <= total
 }
 
 // ---- patch_page (surgical section edit) ----------------------------------

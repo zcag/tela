@@ -137,9 +137,13 @@ func (s *Server) mcpToolEvents(next mcp.MethodHandler) mcp.MethodHandler {
 			return next(ctx, method, req)
 		}
 		start := time.Now()
-		res, err := next(ctx, method, req)
+		var note string
+		res, err := next(context.WithValue(ctx, mcpEventNoteKey{}, &note), method, req)
 		ms := time.Since(start).Milliseconds()
 		detail := fmt.Sprintf("ok %dms", ms)
+		if note != "" {
+			detail += ": " + note
+		}
 		if err != nil {
 			detail = fmt.Sprintf("failed %dms: %s", ms, clip(oneLine(err.Error()), 200))
 		} else if r, ok := res.(*mcp.CallToolResult); ok && r.IsError {
@@ -160,6 +164,15 @@ func (s *Server) mcpToolEvents(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		recordEvent(context.WithoutCancel(ctx), s.DB, e)
 		return res, err
+	}
+}
+
+type mcpEventNoteKey struct{}
+
+// mcpEventNote adds a short note to this tool call's mcp.tool event detail.
+func mcpEventNote(ctx context.Context, note string) {
+	if p, ok := ctx.Value(mcpEventNoteKey{}).(*string); ok {
+		*p = note
 	}
 }
 
