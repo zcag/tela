@@ -1486,7 +1486,7 @@ type updateCommentIn struct {
 	Body      *string `json:"body,omitempty" jsonschema:"new comment text (author-only; refused on someone else's comment)"`
 	Resolved  *bool   `json:"resolved,omitempty" jsonschema:"true closes a root thread, false reopens it"`
 	// ApplySuggestion edits the page: the anchored passage becomes the suggestion.
-	ApplySuggestion bool `json:"apply_suggestion,omitempty" jsonschema:"apply this root comment's suggested change to the page (replaces the quoted passage, resolves the thread). Refused if the passage was edited since or occurs more than once"`
+	ApplySuggestion bool `json:"apply_suggestion,omitempty" jsonschema:"apply this root comment's suggested change to the page (replaces the quoted passage, resolves the thread). Refused if the passage was edited since, occurs more than once, or the page is open in someone's editor right now (try again later)"`
 }
 
 func (s *Server) mcpUpdateComment(ctx context.Context, req *mcp.CallToolRequest, in updateCommentIn) (*mcp.CallToolResult, commentOut, error) {
@@ -1501,7 +1501,8 @@ func (s *Server) mcpUpdateComment(ctx context.Context, req *mcp.CallToolRequest,
 		if in.Body != nil || in.Resolved != nil {
 			return mcpErr(&apiErr{Status: 400, Code: "bad_request", Message: "apply_suggestion goes alone, without body or resolved"}), commentOut{}, nil
 		}
-		c, _, ae := s.applySuggestionCore(ctx, u, k, in.CommentID)
+		// Agents never force: a person mid-edit wins, the agent retries later.
+		c, _, ae := s.applySuggestionCore(ctx, u, k, in.CommentID, false)
 		if ae != nil {
 			return mcpErr(ae), commentOut{}, nil
 		}

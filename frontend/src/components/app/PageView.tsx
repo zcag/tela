@@ -555,8 +555,8 @@ function PageViewer({
         await updateComment.mutateAsync({ id, resolved })
       },
       onReact: (id: number, emoji: string) => toggleReaction.mutate({ id, emoji }),
-      onApply: async (id: number) => {
-        await applySuggestion.mutateAsync({ id })
+      onApply: async (id: number, force?: boolean) => {
+        await applySuggestion.mutateAsync({ id, force })
       },
     }),
     [createComment, updateComment, deleteComment, toggleReaction, applySuggestion],

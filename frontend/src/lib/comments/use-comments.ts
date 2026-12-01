@@ -278,9 +278,12 @@ export function useToggleReaction(pageId: number, me: { username: string }) {
 // and resolves the thread, so both the threads and the page are refetched.
 export function useApplySuggestion(pageId: number) {
   const qc = useQueryClient()
-  return useMutation<Comment, Error, { id: number }>({
-    mutationFn: async ({ id }) => {
-      const { comment } = await api<{ comment: Comment }>(`/api/comments/${id}/apply`, { method: 'POST' })
+  return useMutation<Comment, Error, { id: number; force?: boolean }>({
+    mutationFn: async ({ id, force }) => {
+      const { comment } = await api<{ comment: Comment }>(`/api/comments/${id}/apply`, {
+        method: 'POST',
+        body: JSON.stringify({ force: !!force }),
+      })
       return comment
     },
     onSettled: () => {

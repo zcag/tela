@@ -23,7 +23,7 @@ export interface ThreadActions {
   onDelete: (id: number) => Promise<void>
   onToggleResolved: (id: number, resolved: boolean) => Promise<void>
   onReact?: (id: number, emoji: string) => void
-  onApply?: (id: number) => Promise<void>
+  onApply?: (id: number, force?: boolean) => Promise<void>
 }
 
 interface ThreadCardProps extends ThreadActions {

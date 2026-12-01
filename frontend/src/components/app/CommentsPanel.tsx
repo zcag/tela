@@ -125,8 +125,8 @@ export function CommentsPanel({
     // are typing in included; from the editor, Apply is offered in read view.
     onApply:
       surface === 'reader'
-        ? async (id: number) => {
-            await applySuggestion.mutateAsync({ id })
+        ? async (id: number, force?: boolean) => {
+            await applySuggestion.mutateAsync({ id, force })
           }
         : undefined,
   }

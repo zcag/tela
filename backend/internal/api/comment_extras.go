@@ -147,8 +147,13 @@ func (s *Server) ApplyCommentSuggestion(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	// {force:true} applies even while the page is open in someone's editor.
+	var req struct {
+		Force bool `json:"force"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
 	k, _ := auth.APIKeyFromContext(r.Context())
-	c, p, ae := s.applySuggestionCore(r.Context(), u, k, id)
+	c, p, ae := s.applySuggestionCore(r.Context(), u, k, id, req.Force)
 	if ae != nil {
 		writeError(w, ae.Status, ae.Code, ae.Message)
 		return
@@ -162,7 +167,11 @@ func (s *Server) ApplyCommentSuggestion(w http.ResponseWriter, r *http.Request) 
 // it occurs exactly once in the markdown; a passage that was since edited, or
 // that spans formatting, is refused with a conflict for a person to apply by
 // hand, never guessed at.
-func (s *Server) applySuggestionCore(ctx context.Context, u *auth.User, k *auth.APIKey, id int64) (models.Comment, models.Page, *apiErr) {
+//
+// While the page is open in an editor, applying would reload that editor and
+// can drop its last unsaved keystrokes, so it is refused with
+// page_being_edited unless the caller forces it (a person, after seeing that).
+func (s *Server) applySuggestionCore(ctx context.Context, u *auth.User, k *auth.APIKey, id int64, force bool) (models.Comment, models.Page, *apiErr) {
 	c, page, ae := s.commentForAction(ctx, u, k, id)
 	if ae != nil {
 		return c, page, ae
@@ -174,6 +183,11 @@ func (s *Server) applySuggestionCore(ctx context.Context, u *auth.User, k *auth.
 		return c, page, &apiErr{http.StatusConflict, "suggestion_applied", "this suggestion was already applied"}
 	case c.AnchorExact == nil || *c.AnchorExact == "":
 		return c, page, &apiErr{http.StatusBadRequest, "bad_request", "this comment has no anchored passage"}
+	}
+	// Connections, not people: one person with two tabs is two, so no count.
+	if s.rooms.liveEditors(page.ID) > 0 && !force {
+		return c, page, &apiErr{http.StatusConflict, "page_being_edited",
+			"This page is open in the editor right now. Applying reloads it there, which can lose the last second of typing"}
 	}
 	exact := *c.AnchorExact
 	// The anchor is what the reader sees; the body is markdown. Replace only when

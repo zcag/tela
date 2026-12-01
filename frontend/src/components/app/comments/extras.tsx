@@ -15,21 +15,25 @@ export function SuggestionBlock({
   onApply,
 }: {
   root: Comment
-  onApply?: (id: number) => Promise<void>
+  onApply?: (id: number, force?: boolean) => Promise<void>
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Someone has the page open in the editor: say so, and offer to go ahead.
+  const [busyElsewhere, setBusyElsewhere] = useState<string | null>(null)
   const parts = useMemo(() => wordDiff(root.anchor_exact ?? '', root.suggestion ?? ''), [root.anchor_exact, root.suggestion])
   const applied = root.suggestion_applied_at != null
 
-  async function apply() {
+  async function apply(force = false) {
     if (!onApply) return
     setBusy(true)
     setError(null)
+    setBusyElsewhere(null)
     try {
-      await onApply(root.id)
+      await onApply(root.id, force)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not apply the change.')
+      if (err instanceof ApiError && err.code === 'page_being_edited') setBusyElsewhere(err.message)
+      else setError(err instanceof ApiError ? err.message : 'Could not apply the change.')
     } finally {
       setBusy(false)
     }
@@ -62,12 +66,26 @@ export function SuggestionBlock({
       ) : !onApply && root.id > 0 && !root.resolved ? (
         <span className="text-[length:var(--text-xs)] text-[var(--text-muted)]">Apply it from the read view.</span>
       ) : onApply && root.id > 0 ? (
+        busyElsewhere ? (
+          <div role="alert" className="flex flex-col gap-[var(--space-2)] text-[length:var(--text-xs)] text-[var(--accent-warning-fg)]">
+            <span>{busyElsewhere}.</span>
+            <span className="flex items-center gap-[var(--space-2)]">
+              <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => void apply(true)}>
+                {busy ? 'Applying…' : 'Apply anyway'}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setBusyElsewhere(null)}>
+                Later
+              </Button>
+            </span>
+          </div>
+        ) : (
         <div className="flex items-center gap-[var(--space-2)]">
           <Button type="button" size="sm" variant="primary" disabled={busy} onClick={() => void apply()}>
             {busy ? 'Applying…' : 'Apply change'}
           </Button>
           {error ? <span role="alert" className="text-[length:var(--text-xs)] text-[var(--danger)]">{error}</span> : null}
         </div>
+        )
       ) : null}
     </div>
   )
