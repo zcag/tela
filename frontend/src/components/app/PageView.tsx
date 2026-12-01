@@ -56,6 +56,7 @@ import {
 import { CommentMargin, type CommentDraft } from './comments/CommentMargin'
 import { useThreadActions } from './comments/useThreadActions'
 import { useMarginHidden } from './comments/useMarginHidden'
+import { useMarginFocus } from './comments/useMarginFocus'
 import { CommentsToggle } from './comments/CommentsToggle'
 import type { DraftMode, DraftSubmit } from './comments/DraftComposer'
 import { markLinkedPassage } from '../../lib/comments/linked-passage'
@@ -522,10 +523,10 @@ function PageViewer({
   const marginFits = useMarginFits(contentRef)
   const [marginHidden, setMarginHidden] = useMarginHidden()
   const marginOn = commentsEnabled && marginFits && !marginHidden && me.data != null
-  const [activeThread, setActiveThread] = useState<number | null>(null)
   // A thread being written in the margin: on a selected passage, or 'page'
   // for one about the whole page.
-  const [draft, setDraft] = useState<SelectionSnapshot | 'page' | null>(null)
+  const { activeThread, setActiveThread, draft, setDraft, activate, cancelDraft, startPageComment } =
+    useMarginFocus<SelectionSnapshot>()
   const [draftMode, setDraftMode] = useState<DraftMode>('comment')
   const marginDraft = useMemo(
     () => (draft === 'page' ? { range: null, preview: '' } : draft ? { ...draft, mode: draftMode } : null),
@@ -547,7 +548,7 @@ function PageViewer({
       setCommentsOpen(true)
       setComposeSignal((n) => n + 1)
     },
-    [marginFits, setMarginHidden],
+    [marginFits, setMarginHidden, setActiveThread, setDraft],
   )
   const copyPassageLink = useCallback((snap: SelectionSnapshot) => {
     const url = new URL(window.location.href)
@@ -574,7 +575,7 @@ function PageViewer({
   const submitDraft = useCallback(
     async ({ body, suggestion }: DraftSubmit) => {
       if (!draft) return
-      const created = await createComment.mutateAsync(
+      const created = await createComment(
         draft === 'page'
           ? { body, page_level: true }
           : {
@@ -589,7 +590,7 @@ function PageViewer({
       document.getSelection()?.removeAllRanges()
       if (created?.id) setActiveThread(created.id)
     },
-    [draft, createComment],
+    [draft, createComment, setActiveThread, setDraft],
   )
   const openThread = useCallback(
     (id: number) => {
@@ -602,7 +603,7 @@ function PageViewer({
       setGraphOpen(false)
       setCommentsOpen(true)
     },
-    [marginFits, setMarginHidden],
+    [marginFits, setMarginHidden, setActiveThread, setDraft],
   )
   useEffect(() => {
     if (!linkedThread || !commentThreads || openedLinkedThread.current === linkedThread) return
@@ -624,7 +625,7 @@ function PageViewer({
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [])
+  }, [setActiveThread, setDraft])
 
   // The two side panels are mutually exclusive. Named so the header bar and the
   // compact "•••" menu can share one handler instead of duplicating the pairing.
@@ -969,18 +970,12 @@ function PageViewer({
               showResolved={showResolvedComments}
               onShowResolvedChange={setShowResolvedComments}
               activeId={activeThread}
-              onActivate={(id) => {
-                setDraft(null)
-                setActiveThread(id)
-              }}
+              onActivate={activate}
               draft={marginDraft}
               loadState={commentsQuery.isLoading ? 'loading' : commentsQuery.isError ? 'error' : 'ready'}
               onDraftSubmit={submitDraft}
-              onDraftCancel={() => setDraft(null)}
-              onStartPageComment={() => {
-                setActiveThread(null)
-                setDraft('page')
-              }}
+              onDraftCancel={cancelDraft}
+              onStartPageComment={startPageComment}
               meId={me.data.id}
               meUsername={me.data.username}
               pageId={page.id}
@@ -1368,8 +1363,8 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
   }, [])
   const marginFits = useMarginFits(contentRef)
   const [marginHidden, setMarginHidden] = useMarginHidden()
-  const [activeThread, setActiveThread] = useState<number | null>(null)
-  const [draft, setDraft] = useState<(CommentDraft & { anchor: CommentAnchor }) | 'page' | null>(null)
+  const { activeThread, setActiveThread, draft, setDraft, activate, cancelDraft, startPageComment } =
+    useMarginFocus<CommentDraft & { anchor: CommentAnchor }>()
   // The side panels are mutually exclusive; one handler each, shared by the
   // header bar and the compact "•••" menu (mirrors PageViewer).
   // Bumped by the bubble's Comment button so the composer takes focus; the
@@ -1397,7 +1392,7 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
     setGraphOpen(false)
     setCommentsOpen(true)
     setComposeFocus((n) => n + 1)
-  }, [marginFits, editorDom, setMarginHidden, captureCurrentAnchor])
+  }, [marginFits, editorDom, setMarginHidden, captureCurrentAnchor, setActiveThread, setDraft])
   const openGraph = useCallback(() => {
     setCommentsOpen(false)
     setGraphOpen(true)
@@ -1428,7 +1423,7 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
   const submitDraft = useCallback(
     async ({ body, suggestion }: DraftSubmit) => {
       if (!draft) return
-      const created = await createComment.mutateAsync(
+      const created = await createComment(
         draft === 'page'
           ? { body, page_level: true }
           : {
@@ -1442,7 +1437,7 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
       setDraft(null)
       if (created?.id) setActiveThread(created.id)
     },
-    [draft, createComment],
+    [draft, createComment, setActiveThread, setDraft],
   )
 
   // M8.4 — orphan-thread map. The editor's anchor-decoration plugin reports
@@ -1486,7 +1481,7 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
         scrollAndFlashPanelThread(threadId)
       }, 50)
     },
-    [marginFits, setMarginHidden],
+    [marginFits, setMarginHidden, setActiveThread, setDraft],
   )
 
   // M8.5 — "Show resolved" filter. Lifted into PageView so the editor's
@@ -2293,18 +2288,12 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
               showResolved={showResolvedComments}
               onShowResolvedChange={handleShowResolvedChange}
               activeId={activeThread}
-              onActivate={(id) => {
-                setDraft(null)
-                setActiveThread(id)
-              }}
+              onActivate={activate}
               draft={marginDraft}
               loadState={commentsForHeader.isLoading ? 'loading' : commentsForHeader.isError ? 'error' : 'ready'}
               onDraftSubmit={submitDraft}
-              onDraftCancel={() => setDraft(null)}
-              onStartPageComment={() => {
-                setActiveThread(null)
-                setDraft('page')
-              }}
+              onDraftCancel={cancelDraft}
+              onStartPageComment={startPageComment}
               meId={me.data.id}
               meUsername={me.data.username}
               pageId={page.id}

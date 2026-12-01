@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -48,13 +49,14 @@ interface CommentMarginProps extends ThreadActions {
 }
 
 const GAP = 8
+const TEXT_SETTLE_MS = 250
 const HEADER = 'header'
 const DRAFT = 'draft'
 
 // The comment margin beside the reading column: every thread sits level with
 // the passage it is about, the selected one exactly so, and a new comment is
 // written in place next to the text it quotes.
-export function CommentMargin({
+export const CommentMargin = memo(function CommentMargin({
   contentEl,
   threads,
   showResolved,
@@ -88,23 +90,31 @@ export function CommentMargin({
   // Re-measure whenever the reading column reflows (images load, window
   // resizes) or its text is re-rendered: a re-render with the same height
   // (an applied suggestion) replaces the text nodes the ranges pointed into.
+  // Text changes wait for a pause: in the editor they arrive per keystroke,
+  // and each re-measure walks the whole document.
   useEffect(() => {
     if (!contentEl) return
     let raf = 0
+    let idle = 0
     const bump = () => {
       if (!raf) raf = requestAnimationFrame(() => {
         raf = 0
         setTick((n) => n + 1)
       })
     }
+    const settle = () => {
+      window.clearTimeout(idle)
+      idle = window.setTimeout(bump, TEXT_SETTLE_MS)
+    }
     const ro = new ResizeObserver(bump)
     ro.observe(contentEl)
-    const mo = new MutationObserver(bump)
+    const mo = new MutationObserver(settle)
     mo.observe(contentEl, { childList: true, subtree: true, characterData: true })
     return () => {
       ro.disconnect()
       mo.disconnect()
       if (raf) cancelAnimationFrame(raf)
+      window.clearTimeout(idle)
     }
   }, [contentEl])
 
@@ -316,7 +326,7 @@ export function CommentMargin({
       ) : null}
     </aside>
   )
-}
+})
 
 // A positioned box that reports its height, so the layout can stack cards
 // without overlap as they grow (a reply box opening, a long thread).

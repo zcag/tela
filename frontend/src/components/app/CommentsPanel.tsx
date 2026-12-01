@@ -100,7 +100,7 @@ export function CommentsPanel({
   async function createRoot({ body, suggestion }: DraftSubmit) {
     const anchor = captureAnchor()
     if (!anchor) throw new Error('Select a passage in the page first.')
-    await createComment.mutateAsync({
+    await createComment({
       body,
       suggestion,
       anchor_prefix: anchor.prefix,
@@ -156,7 +156,7 @@ export function CommentsPanel({
                 draftKey={`page:${pageId}`}
                 placeholder="Comment on this page"
                 onSubmit={async (body) => {
-                  await createComment.mutateAsync({ body, page_level: true })
+                  await createComment({ body, page_level: true })
                 }}
               />
             </div>

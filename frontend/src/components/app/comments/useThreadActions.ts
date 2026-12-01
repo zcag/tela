@@ -9,39 +9,41 @@ import {
 import type { ThreadActions } from './ThreadCard'
 
 // Applying rewrites the saved page and reloads open editors, the one being
-// typed in included, so the editor passes canApply=false.
+// typed in included, so the editor passes canApply=false. Built from the
+// mutation functions, not the mutation results, which are new objects on every
+// render and would rebuild every card's handlers with it.
 export function useThreadActions(
   pageId: number,
   me: { id: number; username: string },
   canApply: boolean,
-): ThreadActions & { createComment: ReturnType<typeof useCreateComment> } {
-  const createComment = useCreateComment(pageId, me)
-  const updateComment = useUpdateComment(pageId)
-  const deleteComment = useDeleteComment(pageId)
-  const toggleReaction = useToggleReaction(pageId, me)
-  const applySuggestion = useApplySuggestion(pageId)
+): ThreadActions & { createComment: ReturnType<typeof useCreateComment>['mutateAsync'] } {
+  const create = useCreateComment(pageId, me).mutateAsync
+  const update = useUpdateComment(pageId).mutateAsync
+  const remove = useDeleteComment(pageId).mutateAsync
+  const react = useToggleReaction(pageId, me).mutate
+  const apply = useApplySuggestion(pageId).mutateAsync
   return useMemo(
     () => ({
-      createComment,
+      createComment: create,
       onReply: async (rootId: number, body: string) => {
-        await createComment.mutateAsync({ body, parent_id: rootId })
+        await create({ body, parent_id: rootId })
       },
       onEdit: async (id: number, body: string) => {
-        await updateComment.mutateAsync({ id, body })
+        await update({ id, body })
       },
       onDelete: async (id: number) => {
-        await deleteComment.mutateAsync({ id })
+        await remove({ id })
       },
       onToggleResolved: async (id: number, resolved: boolean) => {
-        await updateComment.mutateAsync({ id, resolved })
+        await update({ id, resolved })
       },
-      onReact: (id: number, emoji: string) => toggleReaction.mutate({ id, emoji }),
+      onReact: (id: number, emoji: string) => react({ id, emoji }),
       onApply: canApply
         ? async (id: number, force?: boolean) => {
-            await applySuggestion.mutateAsync({ id, force })
+            await apply({ id, force })
           }
         : undefined,
     }),
-    [createComment, updateComment, deleteComment, toggleReaction, applySuggestion, canApply],
+    [create, update, remove, react, apply, canApply],
   )
 }
