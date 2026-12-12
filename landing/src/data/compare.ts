@@ -85,6 +85,16 @@ export interface Competitor {
    * claims a fresher date when its facts were actually re-checked.
    */
   updated?: string;
+  /**
+   * Extra prose sections for an entry whose searchers ask questions the table
+   * can't answer (e.g. "is GitBook open source?"). Each `html` is trusted,
+   * hand-written markup rendered after the table.
+   */
+  sections?: { heading: string; html: string }[];
+  /** Entry-specific FAQ, appended to the generic three (page + FAQPage JSON-LD). */
+  faqs?: { q: string; a: string }[];
+  /** Slugs of other compare pages to link under "Related comparisons". */
+  related?: string[];
 }
 
 /**
@@ -148,6 +158,7 @@ export const competitors: Competitor[] = [
     whenBetter:
       'Notion is years ahead on databases, templates, and all-round polish. If you want a relational workspace — trackers, project boards, lightweight apps — rather than a wiki, Notion is the better tool.',
     source: 'Notion pricing + Notion MCP server (verified 2026).',
+    related: ['gitbook', 'confluence'],
   },
   {
     slug: 'confluence',
@@ -179,6 +190,7 @@ export const competitors: Competitor[] = [
     whenBetter:
       'If your organization is deep in the Atlassian stack — Jira workflows, enterprise SSO and governance, thousand-user scale — Confluence\'s integration depth and existing investment are real reasons to stay. tela documents from Jira; it does not drive Jira.',
     source: 'Atlassian Rovo pricing + Rovo MCP (verified 2026).',
+    related: ['gitbook', 'notion'],
   },
   {
     slug: 'outline',
@@ -206,33 +218,78 @@ export const competitors: Competitor[] = [
     whenBetter:
       'Outline is a mature, beautifully polished self-hosted wiki with a strong community. If you want a great self-hosted wiki today and do not need AI generation or agents, Outline is an excellent, stable choice.',
     source: 'Outline pricing + BSL-1.1 repo license (verified 2026).',
+    related: ['gitbook', 'bookstack'],
   },
   {
     slug: 'gitbook',
     name: 'GitBook',
-    seoTitle: 'GitBook alternative — self-hosted AI wiki you own | tela',
+    seoTitle: 'Open-source GitBook alternative: free and self-hosted | tela',
     metaDescription:
-      'An open-source, self-hostable GitBook alternative for internal team knowledge. tela generates a cited wiki from your repo with Atlas, and agents can write it — not just read it.',
-    heading: 'The open-source GitBook alternative that documents itself',
-    lead: 'GitBook is polished for public product docs, but it is proprietary SaaS you cannot self-host, priced per published site, and its Git Sync only mirrors markdown you already wrote. tela is the switch for internal team knowledge you own — markdown-native, self-hostable, and generated from your actual source.',
+      'Looking for an open-source, self-hosted or free GitBook alternative? tela is an AGPL team wiki you can run yourself at no cost: canonical markdown you own, AI answers with citations, and a cited wiki generated from your repo.',
+    heading: 'The open-source, self-hosted GitBook alternative',
+    lead: 'GitBook is polished for public product docs, but the platform is hosted SaaS you cannot run yourself, team editing is billed per site and per user, and its Git Sync only mirrors markdown you already wrote. tela is an open-source (AGPL) team wiki you can self-host for free or use on a free cloud tier: markdown-native, built for internal team knowledge, and able to generate a cited wiki from your actual source code.',
     rows: [
-      { feature: 'License', tela: TELA_LICENSE, them: 'Proprietary SaaS' },
-      { feature: 'Self-hostable', tela: TELA_SELFHOST, them: 'No — cloud only' },
-      { feature: 'Ask your docs (AI)', tela: TELA_ASK, them: 'AI on its top tier' },
+      { feature: 'License', tela: TELA_LICENSE, them: 'Proprietary platform; only the renderer for published sites is open source (GPLv3)' },
+      { feature: 'Self-hostable', tela: TELA_SELFHOST, them: 'No: the editor and Git Sync are cloud only. The renderer can be self-hosted, unsupported' },
+      { feature: 'Free to use', tela: 'Self-host the whole core free with no user cap; the free cloud tier is for one person', them: 'Free plan for individuals; each site and each editor is billed on paid plans' },
+      { feature: 'Ask your docs (AI)', tela: TELA_ASK, them: 'GitBook Agent and AI answers: capped on the free plan, included on paid site plans' },
       { feature: 'Agents read & write (MCP)', tela: TELA_MCP, them: 'MCP, but read-only (published docs)' },
-      { feature: 'Generate docs from your code', tela: TELA_ATLAS, them: 'No — Git Sync mirrors existing markdown' },
-      { feature: 'Publishing to the web', tela: TELA_PUBLIC, them: 'Its whole purpose — and better at it: branded, versioned, multi-version docs sites' },
+      { feature: 'Generate docs from your code', tela: TELA_ATLAS, them: 'No: Git Sync mirrors markdown you wrote, and GitBook Agent suggests edits to existing pages' },
+      { feature: 'Publishing to the web', tela: TELA_PUBLIC, them: 'Its whole purpose, and better at it: branded, versioned, multi-version docs sites' },
       { feature: 'What a page can be', tela: TELA_PAGETYPES, them: 'Documentation pages' },
     ],
+    sections: [
+      {
+        heading: 'Is GitBook open source? Can you self-host it?',
+        html: `<p>Not the product you use today. The original GitBook was an open-source command-line tool that built static books from markdown; it is deprecated and no longer developed, and its community fork <a href="https://github.com/honkit/honkit" rel="noopener">HonKit</a> (Apache-2.0) is what to reach for if you want that old format.</p>
+<p>Today's GitBook is a hosted platform. Its <a href="https://github.com/GitbookIO/gitbook" rel="noopener">renderer for published sites</a> is open source under GPLv3, but the editor, Git Sync, AI and everything a team writes in are cloud only, and GitBook itself does not recommend self-hosting the renderer or support self-hosted copies. So if "self-hosted" means your team's docs live on your own server, GitBook does not offer that.</p>
+<p>tela does: the whole wiki (editor, live collaboration, search, Ask, Atlas, the MCP server and public publishing) is AGPL-3.0 and runs from Docker on your own server. A paid Enterprise add-on covers per-org SSO and audit logs; nothing in the wiki itself is held back.</p>`,
+      },
+      {
+        heading: 'A free GitBook alternative',
+        html: `<p>GitBook's free plan is for one person. Once a second person needs to edit, you are on a paid plan priced per site plus per user.</p>
+<p>tela self-hosted is free for any number of users, under the AGPL. If you would rather not run a server, the free cloud tier at <a href="/">telawiki.com</a> covers one person, and <a href="/pricing/">paid cloud plans</a> are priced per seat rather than per published site. Connecting your own agent over MCP is unmetered on every tier.</p>`,
+      },
+      {
+        heading: 'Open-source GitBook alternatives, by what you need',
+        html: `<p>"GitBook alternative" covers two different jobs, and the honest answer depends on which one you have.</p>
+<ul>
+<li><strong>A team wiki for internal knowledge</strong> (runbooks, decisions, onboarding, architecture): tela (AGPL), <a href="/compare/outline/">Outline</a> (source-available BSL), <a href="/compare/bookstack/">BookStack</a> (MIT) or <a href="/compare/wikijs/">Wiki.js</a> (AGPL). tela is the one that generates docs from your code and lets agents write them.</li>
+<li><strong>Public docs for a product or library</strong>, kept as files in your repo: <a href="/compare/docusaurus/">Docusaurus</a> (MIT) or <a href="/compare/mkdocs/">MkDocs</a> (BSD) build a static site you host anywhere. Hosted and closer to GitBook's polish, but not open source: <a href="/compare/mintlify/">Mintlify</a>.</li>
+<li><strong>The old GitBook book format</strong>: HonKit, the maintained fork of legacy GitBook.</li>
+</ul>
+<p>More detail in our <a href="/tela/tela-blog/1058/best-open-source-team-wiki-tools-in-2026">roundup of the best open-source team wikis</a> and on the <a href="/compare/">compare hub</a>.</p>`,
+      },
+      {
+        heading: 'Moving from GitBook to tela',
+        html: `<p>With Git Sync on, GitBook keeps your content as markdown files in a GitHub or GitLab repository. Import that folder into a tela space (folders become parent pages), or copy it into tela's <code>/dav/</code> sync folder. GitBook-specific blocks such as <code>{% hint %}</code> arrive as plain text and are worth converting to tela callouts, which are standard markdown. If what you need documented is the code itself, point Atlas at the repo and let it write the first draft.</p>`,
+      },
+    ],
+    faqs: [
+      {
+        q: 'Is GitBook open source?',
+        a: 'Only partly. The legacy GitBook command-line tool was open source and is now deprecated (HonKit is its maintained fork). Today only the renderer for published GitBook sites is open source, under GPLv3; the editor, Git Sync and AI features are a hosted, proprietary platform.',
+      },
+      {
+        q: 'Can I self-host GitBook?',
+        a: 'Not the editing platform: GitBook is cloud only. You can self-host its open-source renderer, but GitBook does not recommend or support it, and your team still writes in GitBook\'s cloud. tela is an open-source alternative you can self-host entirely, under AGPL-3.0.',
+      },
+      {
+        q: 'Is there a free GitBook alternative for teams?',
+        a: 'Yes. tela is free to self-host for any number of users under the AGPL, with AI search, Atlas and the MCP server included. Its free cloud tier covers one person. Docusaurus and MkDocs are free, open-source options if you want a static public docs site instead of a wiki.',
+      },
+    ],
+    related: ['mintlify', 'docusaurus', 'mkdocs', 'outline', 'notion', 'confluence'],
     whySwitch: [
       'Atlas writes the first draft from your code; GitBook\'s Git Sync only mirrors markdown you authored by hand.',
-      'Agents are full citizens — GitBook\'s MCP is read-only and exposes only published docs; tela\'s agents search and write your live wiki.',
-      'Self-host under AGPL and keep portable markdown, instead of renting per published site.',
+      'Agents are full citizens: GitBook\'s MCP is read-only and exposes only published docs; tela\'s agents search and write your live wiki.',
+      'Self-host under AGPL and keep portable markdown, instead of paying per published site and per editor.',
       'One place for the whole team, not just the docs team: the same space holds runbooks, meeting notes, a budget spreadsheet and a deck, and you can still flip any of it public with a no-login reader, RSS and a sitemap.',
     ],
     whenBetter:
-      'If your job is beautiful public-facing developer documentation — versioned API references, multi-version docs for an open-source library, a branded docs site — GitBook is excellent and hard to beat. tela is a team wiki, not a public docs-publishing platform.',
-    source: 'GitBook pricing + published-docs MCP (verified 2026).',
+      'If your job is beautiful public-facing developer documentation (versioned API references, multi-version docs for an open-source library, a branded docs site), GitBook is excellent and hard to beat. tela is a team wiki, not a public docs-publishing platform.',
+    source: 'GitBook pricing, published-docs MCP, GitBook Agent docs, and the GitbookIO/gitbook and gitbook-cli repositories (verified December 2026).',
+    updated: 'December 12, 2026',
   },
   {
     slug: 'bookstack',
@@ -260,6 +317,7 @@ export const competitors: Competitor[] = [
     whenBetter:
       'BookStack is more mature, dead-simple to run, genuinely zero-cost, and MIT-licensed with no copyleft to reason about. For a no-frills, permissively-licensed documentation wiki with no AI ambitions, it is a fantastic, lighter choice.',
     source: 'BookStack docs + content-storage model (verified 2026).',
+    related: ['gitbook', 'wikijs'],
   },
   {
     slug: 'docmost',
@@ -339,6 +397,7 @@ export const competitors: Competitor[] = [
     whenBetter:
       'Wiki.js v2 is mature, has a large module and theme ecosystem, and broad database-backend flexibility. If you want a proven, lightweight wiki and do not need AI, agents, or repo-to-doc generation, it is an excellent no-cost option. (Its v3 rewrite is still pre-release, so the stable choice is v2.)',
     source: 'js.wiki — license, Git sync, editors (verified 2026).',
+    related: ['gitbook', 'bookstack'],
   },
   {
     slug: 'slite',
@@ -502,6 +561,7 @@ export const competitors: Competitor[] = [
       'For a public, versioned documentation site, Docusaurus is the better tool: docs versioning and i18n out of the box, MDX with React components, free hosting on GitHub Pages, and a large plugin ecosystem. Keeping docs in the repo also means they are reviewed in the same pull request as the code they describe — a discipline a wiki does not give you. tela is for internal team knowledge, not for shipping a branded docs site.',
     source: 'docusaurus.io — deployment, search and the 3.9/3.10 release notes; MIT license on facebook/docusaurus (verified 2026).',
     updated: 'September 9, 2026',
+    related: ['gitbook', 'mkdocs'],
   },
   {
     slug: 'mkdocs',
@@ -530,6 +590,7 @@ export const competitors: Competitor[] = [
       'Material for MkDocs is beautiful, Python-native, trivial to run, and — since 9.7.0 folded every previously sponsor-only feature into the free MIT release — more capable at zero cost than it has ever been. For a static, offline-capable docs site built from a docs/ folder, with mkdocstrings pulling API reference out of your docstrings, it is still a great choice, and MkDocs core is maintained separately.',
     source: 'mkdocs.org deployment docs; squidfunk.github.io/mkdocs-material — search setup, MIT license and the 2025-11-11 maintenance-mode announcement (verified 2026).',
     updated: 'September 9, 2026',
+    related: ['gitbook', 'docusaurus'],
   },
   {
     slug: 'backstage-techdocs',
@@ -586,6 +647,7 @@ export const competitors: Competitor[] = [
       'For public product and API documentation, Mintlify is excellent and ahead of tela: a polished branded docs site, OpenAPI-driven API playgrounds, preview deployments on every pull request, real-time collaborative editing with live cursors, and an AI agent that opens documentation PRs off your commits. If your job is shipping developer docs to customers rather than running an internal wiki, Mintlify is the better tool.',
     source: 'mintlify.com/docs — self-host, editor, assistant, agent and MCP pages; mintlify.com/pricing (verified 2026).',
     updated: 'September 9, 2026',
+    related: ['gitbook', 'docusaurus'],
   },
   {
     slug: 'logseq',
@@ -642,6 +704,7 @@ export const competitors: Competitor[] = [
       'For a small project the repo wiki is hard to argue with: nothing to host, nothing to pay for, it sits beside the code with the same access list, it renders AsciiDoc and reStructuredText as happily as markdown, and it is a git repository you can clone and edit locally with full history. If a handful of pages next to one repo is genuinely all you need, stay there.',
     source: 'GitHub Docs — About wikis (indexing + 5,000-file notes), wiki permissions and wiki search; github/github-mcp-server toolsets (verified 2026).',
     updated: 'September 9, 2026',
+    related: ['gitbook', 'mkdocs'],
   },
   {
     slug: 'appflowy',

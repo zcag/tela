@@ -33,7 +33,12 @@ const faqs = [
     q: `When is ${c.name} the better choice?`,
     a: c.whenBetter,
   },
+  ...(c.faqs ?? []),
 ];
+
+const related = (c.related ?? [])
+  .map((slug) => competitors.find((o) => o.slug === slug))
+  .filter((o): o is Competitor => !!o);
 ---
 
 <Prose
@@ -108,6 +113,13 @@ const faqs = [
     </table>
   </div>
 
+  {c.sections?.map((s) => (
+    <Fragment>
+      <h2>{s.heading}</h2>
+      <Fragment set:html={s.html} />
+    </Fragment>
+  ))}
+
   <h2>Why teams switch to tela</h2>
   <ul>
     {c.whySwitch.map((w) => <li>{w}</li>)}
@@ -123,6 +135,17 @@ const faqs = [
       <p>{f.a}</p>
     </Fragment>
   ))}
+
+  {related.length > 0 && (
+    <Fragment>
+      <h2>Related comparisons</h2>
+      <ul>
+        {related.map((o) => (
+          <li><a href={`/compare/${o.slug}/`}>tela vs {o.name}</a>: {o.heading}</li>
+        ))}
+      </ul>
+    </Fragment>
+  )}
 
   <h2>Try tela</h2>
   <p>
