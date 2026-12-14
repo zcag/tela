@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -80,7 +79,7 @@ func (s *Server) loadOGBrand(ctx context.Context, orgID int64) ogBrand {
 		br.accent, br.hasAccent = c, true
 	}
 	if len(logoData) > 0 {
-		if img, _, derr := image.Decode(bytes.NewReader(logoData)); derr == nil {
+		if img, derr := decodeBounded(logoData); derr == nil {
 			br.logo = img
 		}
 	}
@@ -103,7 +102,7 @@ func (s *Server) instanceOGBrand(ctx context.Context) ogBrand {
 	if b.LogoHash != "" {
 		var logoData []byte
 		if s.DB.QueryRowContext(ctx, `SELECT logo_data FROM instance_branding WHERE id = 1`).Scan(&logoData) == nil && len(logoData) > 0 {
-			if img, _, err := image.Decode(bytes.NewReader(logoData)); err == nil {
+			if img, err := decodeBounded(logoData); err == nil {
 				br.logo = img
 			}
 		}

@@ -249,7 +249,7 @@ func (s *Server) HandleOGImage(w http.ResponseWriter, r *http.Request) {
 // re-encode fails, or the source is already small enough, it returns the
 // original bytes/ct unchanged so the OG path never breaks on an odd cover.
 func shrinkShareImage(raw []byte, ct string) ([]byte, string) {
-	src, _, err := image.Decode(bytes.NewReader(raw))
+	src, err := decodeBounded(raw)
 	if err != nil {
 		return raw, ct
 	}

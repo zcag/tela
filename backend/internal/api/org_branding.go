@@ -250,6 +250,9 @@ func validateLogo(data []byte) (mime, hash string, ae *apiErr) {
 	if !allowedLogoMime[mime] {
 		return "", "", &apiErr{http.StatusBadRequest, "bad_request", "logo must be a PNG, JPEG, WebP or GIF image"}
 	}
+	if w, h, err := imageSize(data); err == nil && (w > maxLogoSide || h > maxLogoSide) {
+		return "", "", &apiErr{http.StatusBadRequest, "bad_request", fmt.Sprintf("logo must be at most %dx%d pixels", maxLogoSide, maxLogoSide)}
+	}
 	sum := sha256.Sum256(data)
 	return mime, hex.EncodeToString(sum[:])[:16], nil
 }
