@@ -63,6 +63,7 @@ services:
       # Managed AI / "ask your docs" (internal/llm). Unset → /api/rag/ask 503s.
       # OpenAI-compatible base incl. /v1; a remote Ollama's /v1 or any provider.
       TELA_LLM_URL:    ${TELA_LLM_URL:-}
+      TELA_ATLAS_ALLOW_PRIVATE_NETWORKS: ${TELA_ATLAS_ALLOW_PRIVATE_NETWORKS:-}
       TELA_LLM_MODEL:  ${TELA_LLM_MODEL:-}
       TELA_LLM_TOKEN:  ${TELA_LLM_TOKEN:-}
       # Completion length cap (0/unset → in-code default 1024). Raise for long

@@ -11,6 +11,7 @@ import (
 
 	"github.com/zcag/tela/backend/internal/atlas/core"
 	"github.com/zcag/tela/backend/internal/atlas/engine"
+	"github.com/zcag/tela/backend/internal/atlas/source"
 	"github.com/zcag/tela/backend/internal/atlas/source/git"
 )
 
@@ -168,11 +169,9 @@ func (s *Server) CreateAtlasSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_source", "location is required")
 		return
 	}
-	if req.Type == string(core.SourceGit) {
-		if err := git.ValidateRemote(req.Location, req.Branch); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_source", err.Error())
-			return
-		}
+	if err := validateSourceTarget(r.Context(), req.Type, req.Location, req.Branch); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_source", err.Error())
+		return
 	}
 	// jira ingests a single project's issues + schema; the project key rides in
 	// subpath and the credential (email + API token) authenticates the REST calls.
@@ -233,6 +232,21 @@ func (s *Server) CreateAtlasSource(w http.ResponseWriter, r *http.Request) {
 	}})
 }
 
+// validateSourceTarget checks what a git or Jira source will connect to: git's
+// location and branch reach its argv, and both fetch a user-supplied host.
+func validateSourceTarget(ctx context.Context, typ, location, branch string) error {
+	switch core.SourceType(typ) {
+	case core.SourceGit:
+		if err := git.ValidateRemote(location, branch); err != nil {
+			return err
+		}
+		return source.CheckLocation(ctx, location)
+	case core.SourceJira:
+		return source.CheckLocation(ctx, location)
+	}
+	return nil
+}
+
 // ListAtlasSources lists a project's sources (+ latest-run summary).
 // GET /api/atlas/projects/{id}/sources — view.
 func (s *Server) ListAtlasSources(w http.ResponseWriter, r *http.Request) {
@@ -283,11 +297,9 @@ func (s *Server) PatchAtlasSource(w http.ResponseWriter, r *http.Request) {
 		if req.Branch != nil {
 			branch = *req.Branch
 		}
-		if typ == string(core.SourceGit) {
-			if err := git.ValidateRemote(loc, branch); err != nil {
-				writeError(w, http.StatusBadRequest, "invalid_source", err.Error())
-				return
-			}
+		if err := validateSourceTarget(r.Context(), typ, loc, branch); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_source", err.Error())
+			return
 		}
 	}
 	if req.CredID != nil {

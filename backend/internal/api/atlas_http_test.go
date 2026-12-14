@@ -188,6 +188,11 @@ func TestAtlasGitSourceRejectsUnsafeRemote(t *testing.T) {
 		`{"type":"git","location":"file:///etc"}`,
 		`{"type":"git","location":"/srv/repo"}`,
 		`{"type":"git","location":"https://github.com/acme/repo.git","branch":"--upload-pack=id"}`,
+		`{"type":"git","location":"https://127.0.0.1/acme/repo.git"}`,
+		`{"type":"git","location":"https://localhost:3000/acme/repo.git"}`,
+		`{"type":"git","location":"https://169.254.169.254/latest/meta-data"}`,
+		`{"type":"jira","location":"https://10.0.0.5","subpath":"ATL","cred_id":1}`,
+		`{"type":"jira","location":"http://x.atlassian.net","subpath":"ATL","cred_id":1}`,
 	} {
 		if st, rb := atlasReq(t, ca, "POST", sources, body); st != http.StatusBadRequest {
 			t.Fatalf("%s: want 400, got %d %s", body, st, rb)
@@ -208,6 +213,7 @@ func TestAtlasGitSourceRejectsUnsafeRemote(t *testing.T) {
 	for _, body := range []string{
 		`{"location":"--upload-pack=touch /tmp/x"}`,
 		`{"location":"file:///etc"}`,
+		`{"location":"https://192.168.1.10/repo.git"}`,
 		`{"branch":"-x"}`,
 	} {
 		if st, rb := atlasReq(t, ca, "PATCH", patchURL, body); st != http.StatusBadRequest {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/zcag/tela/backend/internal/atlas/core"
@@ -66,11 +67,36 @@ func TestOptionInjectionDoesNotExecute(t *testing.T) {
 	}
 }
 
+func TestRemoteRefusesInternalHosts(t *testing.T) {
+	for _, loc := range []string{"https://127.0.0.1/acme/repo.git", "https://localhost:8443/acme/repo.git", "https://169.254.169.254/latest", "https://10.0.0.7/repo.git", "https://[::1]/repo.git"} {
+		src := core.Source{Location: loc}
+		if _, err := New().HasChanges(context.Background(), src, "deadbeef"); err == nil || !strings.Contains(err.Error(), "not publicly routable") {
+			t.Errorf("HasChanges(%q) = %v, want refusal", loc, err)
+		}
+		if _, err := New().Acquire(context.Background(), src, t.TempDir()); err == nil || !strings.Contains(err.Error(), "not publicly routable") {
+			t.Errorf("Acquire(%q) = %v, want refusal", loc, err)
+		}
+	}
+}
+
+func TestRemoteCmdPinsCheckedAddress(t *testing.T) {
+	cmd, err := remoteCmd(context.Background(), core.Source{Location: "https://8.8.8.8:8443/acme/repo.git"}, "ls-remote")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Join(cmd.Args, " ")
+	for _, want := range []string{"http.curloptResolve=8.8.8.8:8443:8.8.8.8", "http.followRedirects=false", "protocol.allow=never"} {
+		if !strings.Contains(args, want) {
+			t.Errorf("args %q missing %q", args, want)
+		}
+	}
+}
+
 func TestRemoteGitRefusesNonHTTPS(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "PWNED")
 	for _, remote := range []string{"ext::sh -c touch% " + marker, "file://" + dir, "--upload-pack=touch " + marker} {
-		if out, err := remoteGit(context.Background(), "ls-remote", "--", remote).CombinedOutput(); err == nil {
+		if out, err := remoteGit(context.Background(), nil, "ls-remote", "--", remote).CombinedOutput(); err == nil {
 			t.Errorf("git ls-remote %q succeeded: %s", remote, out)
 		}
 	}

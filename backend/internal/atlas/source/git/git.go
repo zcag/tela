@@ -122,9 +122,6 @@ func redactSecret(s, secret string) string {
 // clone, for real line history in citations). Source.Branch, if set, selects a
 // single branch.
 func (*Connector) Acquire(ctx context.Context, src core.Source, workdir string) (source.Snapshot, error) {
-	if err := ValidateRemote(src.Location, src.Branch); err != nil {
-		return source.Snapshot{}, err
-	}
 	dst := filepath.Join(workdir, "repo")
 	if err := os.MkdirAll(workdir, 0o755); err != nil {
 		return source.Snapshot{}, err
@@ -134,7 +131,10 @@ func (*Connector) Acquire(ctx context.Context, src core.Source, workdir string) 
 		args = append(args, "--branch="+src.Branch, "--single-branch")
 	}
 	args = append(args, "--", authURL(src), dst)
-	cmd := remoteGit(ctx, args...)
+	cmd, err := remoteCmd(ctx, src, args...)
+	if err != nil {
+		return source.Snapshot{}, err
+	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		// git can echo the (auth'd) clone URL on failure — redact the token so it
 		// never reaches the run error / logs / events.
@@ -301,7 +301,10 @@ func (*Connector) HasChanges(ctx context.Context, src core.Source, fromRef strin
 	if src.Branch != "" {
 		ref = src.Branch
 	}
-	cmd := remoteGit(ctx, "ls-remote", "--", authURL(src), ref)
+	cmd, err := remoteCmd(ctx, src, "ls-remote", "--", authURL(src), ref)
+	if err != nil {
+		return false, err
+	}
 	out, err := cmd.Output()
 	if err != nil {
 		// Mirror the Acquire pattern: use CombinedOutput-equivalent stderr scrub so
@@ -599,11 +602,45 @@ func ValidateRemote(location, branch string) error {
 }
 
 // remoteGit runs a git command that talks to a remote, held to the https
-// transport whatever the URL says.
-func remoteGit(ctx context.Context, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "protocol.allow=never", "-c", "protocol.https.allow=always"}, args...)...)
+// transport whatever the URL says. cfg is extra `-c` settings.
+func remoteGit(ctx context.Context, cfg []string, args ...string) *exec.Cmd {
+	pre := []string{"-c", "protocol.allow=never", "-c", "protocol.https.allow=always"}
+	for _, c := range cfg {
+		pre = append(pre, "-c", c)
+	}
+	cmd := exec.CommandContext(ctx, "git", append(pre, args...)...)
 	cmd.Env = append(os.Environ(), "GIT_ALLOW_PROTOCOL=https", "GIT_TERMINAL_PROMPT=0")
 	return cmd
+}
+
+// remoteCmd validates src and builds a remote git command pinned to the
+// remote's checked public addresses (curl's resolve list), with redirects off so
+// a 3xx can't move it to another host.
+func remoteCmd(ctx context.Context, src core.Source, args ...string) (*exec.Cmd, error) {
+	if err := ValidateRemote(src.Location, src.Branch); err != nil {
+		return nil, err
+	}
+	u, _ := url.Parse(src.Location)
+	ips, err := source.PublicAddrs(ctx, u.Hostname())
+	if err != nil {
+		return nil, fmt.Errorf("git remote: %w", err)
+	}
+	var cfg []string
+	if ips != nil {
+		port := u.Port()
+		if port == "" {
+			port = "443"
+		}
+		addrs := make([]string, len(ips))
+		for i, ip := range ips {
+			addrs[i] = ip.String()
+			if ip.To4() == nil {
+				addrs[i] = "[" + addrs[i] + "]"
+			}
+		}
+		cfg = []string{"http.followRedirects=false", "http.curloptResolve=" + u.Hostname() + ":" + port + ":" + strings.Join(addrs, ",")}
+	}
+	return remoteGit(ctx, cfg, args...), nil
 }
 
 // --- spine: regex packs (non-Go) -------------------------------------------

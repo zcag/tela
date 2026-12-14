@@ -54,7 +54,11 @@ func (c *Connector) clientFor(src core.Source) *jiraClient {
 	if src.SecretMeta != nil {
 		email = src.SecretMeta["email"]
 	}
-	return newClient(base, email, src.SecretValue)
+	cl := newClient(base, email, src.SecretValue)
+	if c.baseOverride == "" {
+		cl.http = source.HTTPClient(30 * time.Second)
+	}
+	return cl
 }
 
 // projectKey returns the Jira project key for a source (its Subpath, uppercased).
