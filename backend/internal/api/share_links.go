@@ -11,7 +11,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -21,6 +20,7 @@ import (
 	"time"
 
 	"github.com/zcag/tela/backend/internal/auth"
+	"github.com/zcag/tela/backend/internal/envsecret"
 	"github.com/zcag/tela/backend/internal/models"
 	"github.com/zcag/tela/backend/internal/settings"
 )
@@ -124,24 +124,14 @@ type shareAuthRequest struct {
 // env override → persisted store value → generated-and-persisted. This replaces
 // the old random-per-process fallback that invalidated outstanding share
 // cookies on every restart; the persisted secret now survives restarts.
-const shareSecretPlaceholder = "replace-me-with-openssl-rand-hex-32"
-
-func resolveShareSecret(ctx context.Context, st *settings.Store) []byte {
+func resolveShareSecret(ctx context.Context, st *settings.Store) ([]byte, error) {
 	if v := os.Getenv("TELA_SHARE_SECRET"); v != "" {
-		if v == shareSecretPlaceholder {
-			slog.Warn("SECURITY: TELA_SHARE_SECRET is set to the public placeholder from .env.example — " +
-				"share cookies are FORGEABLE by anyone who has read the repo. " +
-				"Run: openssl rand -hex 32")
+		if err := envsecret.Check("TELA_SHARE_SECRET", v); err != nil {
+			return nil, err
 		}
-		return []byte(v)
+		return []byte(v), nil
 	}
-	b, err := st.GetOrInitSecret(ctx, "share", shareSecretBytes)
-	if err != nil {
-		// Boot-fatal: share cookies can't be signed without the secret.
-		slog.Error("share: resolve persisted secret", "err", err)
-		os.Exit(1)
-	}
-	return b
+	return st.GetOrInitSecret(ctx, "share", shareSecretBytes)
 }
 
 // newShareToken returns an 11-char URL-safe random token. crypto/rand is the

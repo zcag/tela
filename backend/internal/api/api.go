@@ -208,6 +208,11 @@ func New(db *sql.DB) *Server {
 		slog.Error("settings: init api-key secret", "err", err)
 		os.Exit(1)
 	}
+	shareSecret, err := resolveShareSecret(ctx, st)
+	if err != nil {
+		slog.Error("settings: resolve share secret", "err", err)
+		os.Exit(1)
+	}
 	// Resolve the credential encryption key the same way (env → persisted →
 	// generated-and-persisted). Must run before any handler seals or opens a
 	// stored credential; see internal/secretbox.
@@ -223,7 +228,7 @@ func New(db *sql.DB) *Server {
 		DB:                 db,
 		settings:           st,
 		rooms:              newRoomRegistry(),
-		shareSecret:        resolveShareSecret(ctx, st),
+		shareSecret:        shareSecret,
 		shareLimiter:       newShareRateLimiter(),
 		auditWriter:        auth.NewAuditWriter(db),
 		Mailer:             meteredMailer{inner: mailer.FromEnv()},

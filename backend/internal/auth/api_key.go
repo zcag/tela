@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/zcag/tela/backend/internal/envsecret"
 )
 
 // APIKey is the subset of the api_keys row that authenticated bearer-token
@@ -123,13 +125,10 @@ type SecretStore interface {
 // before any bearer request is served. This is what fixes the "random
 // per-process secret invalidates every PAT on restart" footgun for operators
 // who don't set TELA_API_KEY_SECRET: the generated secret is persisted once.
-const apiKeySecretPlaceholder = "replace-me-with-openssl-rand-hex-32"
-
 func InitAPIKeySecret(ctx context.Context, store SecretStore) error {
 	if v := os.Getenv("TELA_API_KEY_SECRET"); v != "" {
-		if v == apiKeySecretPlaceholder {
-			slog.Warn("SECURITY: TELA_API_KEY_SECRET is set to the public placeholder from .env.example — " +
-				"the HMAC key is publicly known. Run: openssl rand -hex 32")
+		if err := envsecret.Check("TELA_API_KEY_SECRET", v); err != nil {
+			return err
 		}
 		setAPIKeySecret(decodeAPIKeySecret(v))
 		return nil

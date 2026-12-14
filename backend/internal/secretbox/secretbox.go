@@ -30,6 +30,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"github.com/zcag/tela/backend/internal/envsecret"
 	"log/slog"
 	"os"
 	"strings"
@@ -73,6 +74,9 @@ type SecretStore interface {
 // writes a credential.
 func Init(ctx context.Context, store SecretStore) error {
 	if v := os.Getenv(EnvKey); v != "" {
+		if err := envsecret.Check(EnvKey, v); err != nil {
+			return err
+		}
 		set(deriveKey(v))
 		return nil
 	}
