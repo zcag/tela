@@ -118,20 +118,23 @@ func redactSecret(s, secret string) string {
 	return s
 }
 
-// Acquire clones the repo into workdir/repo and pins HEAD. Local paths and
-// remote URLs are both cloned fresh (full clone — real line history for
-// citations). Source.Branch, if set, selects a single branch.
+// Acquire clones the https remote into workdir/repo and pins HEAD (a full
+// clone, for real line history in citations). Source.Branch, if set, selects a
+// single branch.
 func (*Connector) Acquire(ctx context.Context, src core.Source, workdir string) (source.Snapshot, error) {
+	if err := ValidateRemote(src.Location, src.Branch); err != nil {
+		return source.Snapshot{}, err
+	}
 	dst := filepath.Join(workdir, "repo")
 	if err := os.MkdirAll(workdir, 0o755); err != nil {
 		return source.Snapshot{}, err
 	}
 	args := []string{"clone", "--quiet"}
 	if src.Branch != "" {
-		args = append(args, "--branch", src.Branch, "--single-branch")
+		args = append(args, "--branch="+src.Branch, "--single-branch")
 	}
-	args = append(args, authURL(src), dst)
-	cmd := exec.CommandContext(ctx, "git", args...)
+	args = append(args, "--", authURL(src), dst)
+	cmd := remoteGit(ctx, args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		// git can echo the (auth'd) clone URL on failure — redact the token so it
 		// never reaches the run error / logs / events.
@@ -288,6 +291,9 @@ func (*Connector) Delta(ctx context.Context, snap source.Snapshot, src core.Sour
 // always "changed". Auth for private repos is injected into the command URL only
 // (authURL) — never onto Source.Location. Branch, if set, scopes the probe.
 func (*Connector) HasChanges(ctx context.Context, src core.Source, fromRef string) (bool, error) {
+	if err := ValidateRemote(src.Location, src.Branch); err != nil {
+		return false, err
+	}
 	if fromRef == "" {
 		return true, nil
 	}
@@ -295,7 +301,7 @@ func (*Connector) HasChanges(ctx context.Context, src core.Source, fromRef strin
 	if src.Branch != "" {
 		ref = src.Branch
 	}
-	cmd := exec.CommandContext(ctx, "git", "ls-remote", authURL(src), ref)
+	cmd := remoteGit(ctx, "ls-remote", "--", authURL(src), ref)
 	out, err := cmd.Output()
 	if err != nil {
 		// Mirror the Acquire pattern: use CombinedOutput-equivalent stderr scrub so
@@ -568,6 +574,36 @@ func normRoute(s string) string {
 		return s
 	}
 	return s
+}
+
+var branchRE = regexp.MustCompile(`^[A-Za-z0-9._/+-]+$`)
+
+var errBadLocation = errors.New("git location must be an https:// URL")
+
+// ValidateRemote rejects a location or branch that git could read as an option
+// or route through a transport other than https (file, ext, ssh, local paths).
+// Both reach git's argv, so this runs when a source is saved and again before
+// every git call that touches the remote.
+func ValidateRemote(location, branch string) error {
+	if strings.HasPrefix(location, "-") || strings.ContainsAny(location, " \t\r\n\x00") {
+		return errBadLocation
+	}
+	u, err := url.Parse(location)
+	if err != nil || u.Scheme != "https" || u.Host == "" || strings.HasPrefix(u.Host, "-") {
+		return errBadLocation
+	}
+	if branch != "" && (strings.HasPrefix(branch, "-") || strings.Contains(branch, "..") || !branchRE.MatchString(branch)) {
+		return errors.New("invalid git branch name")
+	}
+	return nil
+}
+
+// remoteGit runs a git command that talks to a remote, held to the https
+// transport whatever the URL says.
+func remoteGit(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "protocol.allow=never", "-c", "protocol.https.allow=always"}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_ALLOW_PROTOCOL=https", "GIT_TERMINAL_PROMPT=0")
+	return cmd
 }
 
 // --- spine: regex packs (non-Go) -------------------------------------------

@@ -175,6 +175,57 @@ func TestAtlasLinearSourceValidation(t *testing.T) {
 	}
 }
 
+func TestAtlasGitSourceRejectsUnsafeRemote(t *testing.T) {
+	ts, d := newWiredServer(t)
+	alice := seedUser(t, d, "alice", "alicepw12", false)
+	pid := seedAtlasProject(t, d, "Repo Docs", accountUser, alice, 0, 0)
+	ca := loginClient(t, ts, "alice", "alicepw12")
+	sources := fmt.Sprintf("%s/api/atlas/projects/%d/sources", ts.URL, pid)
+
+	for _, body := range []string{
+		`{"type":"git","location":"--upload-pack=touch /tmp/x"}`,
+		`{"location":"ext::sh -c id"}`,
+		`{"type":"git","location":"file:///etc"}`,
+		`{"type":"git","location":"/srv/repo"}`,
+		`{"type":"git","location":"https://github.com/acme/repo.git","branch":"--upload-pack=id"}`,
+	} {
+		if st, rb := atlasReq(t, ca, "POST", sources, body); st != http.StatusBadRequest {
+			t.Fatalf("%s: want 400, got %d %s", body, st, rb)
+		}
+	}
+
+	st, rb := atlasReq(t, ca, "POST", sources, `{"type":"git","location":"https://github.com/acme/repo.git","branch":"main"}`)
+	if st != http.StatusCreated {
+		t.Fatalf("valid create: status=%d body=%s", st, rb)
+	}
+	var created struct {
+		Source struct {
+			ID int64 `json:"id"`
+		} `json:"source"`
+	}
+	json.Unmarshal([]byte(rb), &created)
+	patchURL := fmt.Sprintf("%s/api/atlas/sources/%d", ts.URL, created.Source.ID)
+	for _, body := range []string{
+		`{"location":"--upload-pack=touch /tmp/x"}`,
+		`{"location":"file:///etc"}`,
+		`{"branch":"-x"}`,
+	} {
+		if st, rb := atlasReq(t, ca, "PATCH", patchURL, body); st != http.StatusBadRequest {
+			t.Fatalf("patch %s: want 400, got %d %s", body, st, rb)
+		}
+	}
+	var loc, branch string
+	if err := d.QueryRow(`SELECT location, branch FROM atlas_sources WHERE id = $1`, created.Source.ID).Scan(&loc, &branch); err != nil {
+		t.Fatal(err)
+	}
+	if loc != "https://github.com/acme/repo.git" || branch != "main" {
+		t.Fatalf("rejected patch was stored: %q %q", loc, branch)
+	}
+	if st, rb := atlasReq(t, ca, "PATCH", patchURL, `{"branch":"release/2"}`); st != http.StatusOK {
+		t.Fatalf("valid patch: status=%d body=%s", st, rb)
+	}
+}
+
 // TestAtlasCredReuse checks that one owner-scoped credential can be bound to many
 // sources across the owner's projects, but a cred owned by a different owner is
 // rejected.

@@ -11,6 +11,7 @@ import (
 
 	"github.com/zcag/tela/backend/internal/atlas/core"
 	"github.com/zcag/tela/backend/internal/atlas/engine"
+	"github.com/zcag/tela/backend/internal/atlas/source/git"
 )
 
 // ── request / response shapes ───────────────────────────────────────────────
@@ -167,6 +168,12 @@ func (s *Server) CreateAtlasSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_source", "location is required")
 		return
 	}
+	if req.Type == string(core.SourceGit) {
+		if err := git.ValidateRemote(req.Location, req.Branch); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_source", err.Error())
+			return
+		}
+	}
 	// jira ingests a single project's issues + schema; the project key rides in
 	// subpath and the credential (email + API token) authenticates the REST calls.
 	if req.Type == string(core.SourceJira) {
@@ -263,6 +270,25 @@ func (s *Server) PatchAtlasSource(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_json", "could not parse request body")
 		return
+	}
+	if req.Location != nil || req.Branch != nil {
+		var typ, loc, branch string
+		if err := s.DB.QueryRowContext(r.Context(), `SELECT type, location, branch FROM atlas_sources WHERE id = $1`, sourceID).Scan(&typ, &loc, &branch); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "load source failed")
+			return
+		}
+		if req.Location != nil {
+			loc = *req.Location
+		}
+		if req.Branch != nil {
+			branch = *req.Branch
+		}
+		if typ == string(core.SourceGit) {
+			if err := git.ValidateRemote(loc, branch); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid_source", err.Error())
+				return
+			}
+		}
 	}
 	if req.CredID != nil {
 		u, ok := requireUser(w, r)
