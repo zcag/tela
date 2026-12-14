@@ -8,10 +8,11 @@ A useful report says what is affected (the hosted service at telawiki.com, self-
 
 ## Operator note
 
-A missing or rotated `TELA_API_KEY_SECRET` / `TELA_SHARE_SECRET` leads to forgeable tokens. Keep both set and stable (see `deploy/.env.example`).
+Keep `TELA_API_KEY_SECRET` / `TELA_SHARE_SECRET` stable: rotating them invalidates outstanding tokens and share cookies. Unset, tela generates and persists its own; set to the sample value from `deploy/.env.example`, tela refuses to start.
 
 ## Acknowledgements
 
 Thanks to the people who reported security issues responsibly:
 
 - **Luis**: account takeover via an unverified Microsoft sign-in email (fixed in `185d467`, 2026-09-27)
+- **@arhuman (KwalitAI)**: command execution and internal-network access through Atlas git and Jira sources, sample secrets accepted at boot, and a logo that could exhaust memory on link previews (fixed in v0.12.3, 2026-12-14)
