@@ -1821,26 +1821,12 @@ func syncPageLinks(ctx context.Context, tx *sql.Tx, sourceID int64, body string)
 	if len(targets) == 0 {
 		return nil
 	}
-	placeholders := make([]string, 0, len(targets))
-	args := make([]any, 0, len(targets)*3)
-	for _, tid := range targets {
-		if tid == sourceID {
-			continue
-		}
-		var title sql.NullString
-		err := tx.QueryRowContext(ctx, `SELECT title FROM pages WHERE id = $1 AND deleted_at IS NULL`, tid).Scan(&title)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("lookup target title: %w", err)
-		}
-		n := len(args)
-		placeholders = append(placeholders, fmt.Sprintf("($%d, $%d, $%d)", n+1, n+2, n+3))
-		args = append(args, sourceID, tid, title.String)
-	}
-	if len(placeholders) == 0 {
-		return nil
-	}
-	stmt := `INSERT INTO page_links(source_id, target_id, last_known_title) VALUES ` + strings.Join(placeholders, ", ")
-	if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO page_links(source_id, target_id, last_known_title)
+		SELECT $1, t.id, COALESCE(p.title, '')
+		  FROM unnest($2::bigint[]) AS t(id)
+		  LEFT JOIN pages p ON p.id = t.id AND p.deleted_at IS NULL
+		 WHERE t.id <> $1`, sourceID, targets); err != nil {
 		return fmt.Errorf("insert page_links: %w", err)
 	}
 	return nil
