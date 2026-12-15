@@ -79,7 +79,7 @@ DEPLOY_IMAGE_ENV   = TELA_BACKEND_IMAGE=$(TELA_REGISTRY)/tela-backend:$(TELA_COM
                      TELA_DECK_IMAGE=$(TELA_REGISTRY)/tela-deck:$(TELA_COMMIT)
 
 .PHONY: up down logs build clean dev be-dev fe-dev storybook help test-mcp-integration \
-        test dev-db dev-db-clean setup backup restore blocks-gen blocks-gate \
+        test vendor dev-db dev-db-clean setup backup restore blocks-gen blocks-gate \
         skills-gen skills-gate \
         landing-dev landing-build landing-gate landing-clean \
         deploy deploy-backend deploy-frontend deploy-landing deploy-offline registry-up _push \
@@ -219,6 +219,14 @@ be-dev: dev-db
 # and skills-gate so a published skill's content digest can't go stale.
 test: blocks-gate skills-gate dev-db
 	cd backend && TELA_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test ./...
+
+# vendor: re-vendor Go modules after a dependency change. The go-sdk copy carries
+# one patch (ReadOnlyHint *bool, so an explicit false reaches the JSON that MCP
+# app directories check); a plain `go mod vendor` drops it and the build fails.
+vendor:
+	cd backend && go mod vendor && \
+	  sed -i 's/^\tReadOnlyHint bool `json/\tReadOnlyHint *bool `json/' vendor/github.com/modelcontextprotocol/go-sdk/mcp/protocol.go && \
+	  go build ./...
 
 # ── Block authoring manifest (editor slash menu + agent guide source) ───────
 # Source of truth: frontend/src/components/app/blocks-manifest.json. blocks-gen

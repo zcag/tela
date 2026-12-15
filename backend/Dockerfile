@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM golang:1.25-alpine AS builder
+FROM golang:1.27.5-alpine3.25 AS builder
 WORKDIR /src
 
 # Build metadata injected via -ldflags into internal/api package vars. See
@@ -34,7 +34,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # LLM/embed calls. (A future pure-Go git, e.g. go-git, could restore a
 # distroless runtime.) uid 65532 keeps the nonroot user id stable across the
 # image change so /data ownership is unchanged.
-FROM alpine:3.20
+FROM alpine:3.25
 RUN apk add --no-cache git ca-certificates \
  && adduser -D -H -u 65532 nonroot
 COPY --from=builder /out/tela /tela
