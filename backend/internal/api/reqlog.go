@@ -88,3 +88,5 @@ func (r *statusRecorder) Flush() {
 		f.Flush()
 	}
 }
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }

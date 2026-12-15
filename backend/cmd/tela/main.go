@@ -178,7 +178,7 @@ func main() {
 	// "disabled" verdict, no network) when AI is unconfigured or admin-paused.
 	apiSrv.StartAIHealthProbe(rootCtx)
 
-	httpSrv := &http.Server{Addr: addr, Handler: handler}
+	httpSrv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	serverErr := make(chan error, 1)
 	go func() { serverErr <- httpSrv.ListenAndServe() }()
 
