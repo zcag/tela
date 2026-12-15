@@ -474,7 +474,7 @@ func (s *Server) ssoStateMAC(body string) []byte {
 // '/'), defaulting to the app root. Blocks open redirects via absolute URLs or
 // protocol-relative '//evil.com'.
 func sanitizeNext(next string) string {
-	if next == "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") {
+	if next == "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.ContainsFunc(next, unsafeInURL) {
 		return "/"
 	}
 	if u, err := url.Parse(next); err != nil || u.Host != "" || u.Scheme != "" {
@@ -482,6 +482,11 @@ func sanitizeNext(next string) string {
 	}
 	return next
 }
+
+// unsafeInURL flags what browsers rewrite before resolving a URL: a backslash
+// reads as '/', and tabs and newlines are dropped, so "/\evil.com" and
+// "/\t/evil.com" both become "//evil.com".
+func unsafeInURL(r rune) bool { return r == '\\' || r < 0x20 || r == 0x7f }
 
 // ssoFail bounces back to the login screen with a short, user-facing reason in
 // the query string (the SPA surfaces it).

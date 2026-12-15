@@ -327,6 +327,8 @@ export function sanitizeNextPath(raw: unknown): string | null {
   if (raw.length === 0) return null
   if (!raw.startsWith('/')) return null
   if (raw.startsWith('//')) return null
+  // eslint-disable-next-line no-control-regex
+  if (/[\\\x00-\x1f\x7f]/.test(raw)) return null
   if (/^\/login(\/|\?|#|$)/i.test(raw)) return null
   return raw
 }
