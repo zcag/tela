@@ -16,3 +16,4 @@ Thanks to the people who reported security issues responsibly:
 
 - **Luis**: account takeover via an unverified Microsoft sign-in email (fixed in `185d467`, 2026-09-27)
 - **@arhuman (KwalitAI)**: command execution and internal-network access through Atlas git and Jira sources, sample secrets accepted at boot, and a logo that could exhaust memory on link previews (fixed in v0.12.3, 2026-12-14)
+- **@arhuman (KwalitAI)**: dependency advisories, action pinning, request body and timeout limits, an unbounded Jira response read and a post-login redirect bypass (fixed in v0.12.4, 2026-12-15)
