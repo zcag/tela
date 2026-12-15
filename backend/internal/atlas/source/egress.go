@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -20,6 +21,20 @@ import (
 func AllowPrivateNetworks() bool {
 	v := os.Getenv("TELA_ATLAS_ALLOW_PRIVATE_NETWORKS")
 	return v == "true" || v == "1"
+}
+
+// MaxResponseBytes caps one API response a connector reads; a page of issues is
+// a few MB at most.
+const MaxResponseBytes = 32 << 20
+
+// ReadResponse reads a response body, failing rather than buffering past
+// MaxResponseBytes.
+func ReadResponse(body io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(body, MaxResponseBytes+1))
+	if err == nil && len(data) > MaxResponseBytes {
+		return nil, fmt.Errorf("response larger than %d MB", MaxResponseBytes>>20)
+	}
+	return data, err
 }
 
 // HTTPClient is the client connectors use for a source's own URL.

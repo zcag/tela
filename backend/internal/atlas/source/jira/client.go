@@ -6,11 +6,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/zcag/tela/backend/internal/atlas/source"
 )
 
 // jiraClient is a minimal Jira Cloud REST v3 client — just the reads atlas needs
@@ -218,7 +219,10 @@ func (c *jiraClient) get(ctx context.Context, path string, out any) error {
 		return err
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
+	data, err := source.ReadResponse(resp.Body)
+	if err != nil {
+		return err
+	}
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("jira GET %s: http %d: %s", path, resp.StatusCode, snippet(data))
 	}
@@ -244,7 +248,10 @@ func (c *jiraClient) post(ctx context.Context, path string, body, out any) error
 		return err
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
+	data, err := source.ReadResponse(resp.Body)
+	if err != nil {
+		return err
+	}
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("jira POST %s: http %d: %s", path, resp.StatusCode, snippet(data))
 	}

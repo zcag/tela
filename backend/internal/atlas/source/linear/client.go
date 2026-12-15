@@ -5,10 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/zcag/tela/backend/internal/atlas/source"
 )
 
 const apiURL = "https://api.linear.app/graphql"
@@ -186,7 +187,10 @@ func (c *client) query(ctx context.Context, q string, vars map[string]any, out a
 		return err
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
+	data, err := source.ReadResponse(resp.Body)
+	if err != nil {
+		return err
+	}
 	var env struct {
 		Data   json.RawMessage `json:"data"`
 		Errors []struct {
