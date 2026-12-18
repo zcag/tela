@@ -16,13 +16,13 @@
 const { selfHostLink = '/pricing#self-host' } = Astro.props;
 
 const includes = [
-  'Atlas — generate & refresh a cited, coverage-checked wiki from a git repo or Jira project',
+  'Atlas: docs generated from a git repo or Jira project',
   'Semantic search + ask your docs, with citations',
-  'Bring your own agent (Claude, ChatGPT) over MCP — ask unlimited, on your model',
+  'Claude and ChatGPT connector, unlimited',
   'Local folder sync over WebDAV',
   'Real-time multiplayer editing',
   'Organizations & per-space roles',
-  'Plain markdown you own — export anytime',
+  'Plain markdown, export anytime',
 ];
 
 // action drives the CTA wiring (self-serve billing is live via Polar):
@@ -59,7 +59,7 @@ const cloud = [
     period: 'per month',
     priceYearMo: '$6',
     periodYear: '/mo',
-    saveYear: 'Billed annually — $72/yr, save $24',
+    saveYear: '$72 billed yearly',
     blurb: 'For power users who live in their wiki.',
     specs: ['5 Atlas sources · scheduled refresh · 15h indexing / mo', '3,000 built-in AI answers / mo', 'Custom domain & public spaces', 'Everything in Free'],
     cta: 'Get Personal',
@@ -73,7 +73,7 @@ const cloud = [
     period: 'per seat / month',
     priceYearMo: '$8',
     periodYear: 'per seat / mo',
-    saveYear: 'Billed annually — $96/seat/yr, save $24',
+    saveYear: '$96 per seat, billed yearly',
     blurb: 'A team that runs on its docs.',
     specs: ['20 Atlas sources · scheduled refresh · 30h indexing / mo', '5,000 built-in answers / mo, pooled', 'Roles & member management', 'Everything in Personal'],
     cta: 'Get Team',
@@ -99,23 +99,13 @@ const cloud = [
 ---
 <section id="pricing" class="section">
   <div class="section-head reveal-up">
-    <p class="kicker"><span class="kicker-dot"></span>Pricing</p>
-    <h2 class="h2">Simple plans. Your markdown either way.</h2>
+    <h2 class="h2">Pricing</h2>
     <p class="lede">
-      One ladder, the whole product on every tier — <strong>Atlas, semantic search, ask-your-docs, and the agent connector</strong>.
-      Paid tiers raise your AI — how many sources Atlas keeps fresh, how much indexing time a month, and how many answers — and add team controls.
-      Managed AI is included on every cloud plan.
+      Every plan has the whole product, Atlas included. Paid plans raise the AI limits
+      (sources, indexing hours, answers) and add team controls.
     </p>
   </div>
 
-  <div class="atlas-band reveal-up">
-    <p class="kicker"><span class="kicker-dot"></span>Flagship</p>
-    <p class="atlas-band-text">
-      <strong>Atlas is on every plan</strong> — point it at a git repo or Jira project and it
-      writes a cited, coverage-checked wiki and keeps it fresh. Paid tiers raise how much you
-      can generate.
-    </p>
-  </div>
 
   {/* Monthly/Yearly toggle — sits directly above the cards so it reads as part
       of the ladder, not a stray control. Yearly is the DEFAULT (prices show the
@@ -165,13 +155,12 @@ const cloud = [
   </div>
 
   <p class="byo-foot reveal-up">
-    <strong>Bring your own agent — ask unlimited.</strong> The monthly answer counts meter
-    <em>tela's built-in</em> AI. Connect Claude, ChatGPT, or any MCP agent and it runs on your model,
-    on your tokens — no limit, same wiki. Semantic search stays fair-use on every plan.
+    Answer limits only count tela's built-in AI. Questions you ask through Claude, ChatGPT or
+    another MCP client run on that client's model and are not limited.
   </p>
 
   <p class="trial-foot reveal-up">
-    No card to start — every new account gets a 30-day Personal trial, then settles onto your plan.
+    No card needed. New accounts get 30 days of Personal, then move to the plan you pick.
   </p>
 
   <div class="includes reveal-up">
@@ -188,10 +177,10 @@ const cloud = [
 
   <div class="selfhost reveal-up">
     <div class="selfhost-copy">
-      <p class="selfhost-label">Or run it yourself — free</p>
+      <p class="selfhost-label">Run it yourself for free</p>
       <p class="selfhost-text">
-        tela is open source (AGPL). Self-host the whole product — Atlas, search, agents, sync —
-        and bring your own AI. Community is free forever; Enterprise adds SSO, audit and governance.
+        tela is open source (AGPL). The self-hosted build has every feature; you bring the AI
+        models. Enterprise adds SSO, audit log and governance.
       </p>
     </div>
     <a href={selfHostLink} class="selfhost-cta">
@@ -276,27 +265,6 @@ const cloud = [
     font-size: var(--text-xs);
     color: var(--fg-faint);
   }
-
-  /* Atlas flagship band — leads the plan ladder. Carries the section's one
-     earned indigo accent (the brand bar) so Atlas reads as the headline, without
-     out-shouting the recommended Team card below. */
-  .atlas-band {
-    margin: 2rem 0 1.75rem;
-    padding: 1.25rem 1.5rem;
-    border: 1px solid var(--pill-border);
-    border-left: 2px solid var(--brand);
-    border-radius: var(--radius-lg);
-    background: var(--brand-wash);
-  }
-  .atlas-band .kicker { margin: 0 0 0.5rem; }
-  .atlas-band-text {
-    margin: 0;
-    max-width: 70ch;
-    font-size: var(--text-base);
-    line-height: var(--leading-normal);
-    color: var(--fg-soft);
-  }
-  .atlas-band-text strong { color: var(--fg); font-weight: 600; }
 
   /* Monthly/Yearly segmented toggle — sits right above the cards as one tidy
      unit (segment + savings), so it reads as part of the plan ladder. */
@@ -436,7 +404,6 @@ const cloud = [
     flex: 1;
   }
   .price-specs li {
-    font-family: var(--font-mono);
     font-size: var(--text-sm);
     color: var(--fg);
     padding-left: 1.1rem;

@@ -7,6 +7,20 @@
   2026-06-27 on the co-headline LOOP — Atlas (the wiki documents itself) + the agent layer
   (your AI reasons over it), co-stars at equal weight. See header notes.
 
+  2026-12-18 DESLOP (supersedes any copy below that conflicts):
+  - The live copy is the text in landing/src/components/*.astro. Where this file's
+    verbatim copy differs, the components win; this file keeps the positioning and rules.
+  - Hero: "The team wiki that writes itself from your code." One sentence, one color.
+  - No em dashes in page copy. Use a period, comma, colon or parentheses.
+  - Do not repeat stock phrases ("cited, coverage-checked wiki", "plain markdown you own",
+    "Claude and ChatGPT" in every paragraph, "agent-native", "bolted on").
+  - Do not perform honesty ("honest caveats", "straight answers", "why trust it? don't").
+    State the fact; leave the virtue out.
+  - No internal jargon in sales copy (spine, surface, heading-aware chunks, delta run).
+  - Infra caveats (needs an LLM + embedder when self-hosting) appear once, in the FAQ.
+  - Never state a tool count; it drifts (it said 39 while the backend had 50).
+  - Removed blocks: the "A wiki on its own" pivot, the credibility tiles, the divider dots.
+
   2026-06 REPOSITION (agreed):
   - THESIS now: "RAG + MCP = superpowers on your data." The biggest win is that your
     team's knowledge becomes something your AI can actually reason over — semantic

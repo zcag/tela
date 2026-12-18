@@ -5,8 +5,8 @@ import WovenBackdrop from './WovenBackdrop.astro';
 <section id="get-started" class="final">
   <WovenBackdrop glow="50% 120%" />
   <div class="inner reveal-up">
-    <h2 class="title">Connect your wiki to Claude and ChatGPT.</h2>
-    <p class="sub">Start free on the hosted instance, or self-host it yourself.</p>
+    <h2 class="title">Try it on one of your repos.</h2>
+    <p class="sub">Free to start, no card needed.</p>
     <div class="ctas">
       <a href="https://telawiki.com/register" class="btn-primary" target="_blank" rel="noopener"
          data-umami-event="cta-click" data-umami-event-label="final-get-started">
@@ -15,7 +15,6 @@ import WovenBackdrop from './WovenBackdrop.astro';
       <a href="/#agents" class="btn-ghost"
          data-umami-event="cta-click" data-umami-event-label="final-add-to-ai">Add to Claude or ChatGPT</a>
     </div>
-    <p class="friction"><code>Free to start</code> · markdown you own · self-host whenever you want</p>
   </div>
 </section>
 
@@ -63,6 +62,4 @@ import WovenBackdrop from './WovenBackdrop.astro';
     transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
   }
   .btn-ghost:hover { border-color: var(--brand); background: var(--surface); }
-  .friction { margin-top: 1.6rem; font-size: var(--text-sm); color: var(--fg-faint); }
-  .friction code { font-family: var(--font-mono); color: var(--fg-soft); }
 </style>

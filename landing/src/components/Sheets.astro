@@ -16,22 +16,19 @@
 //      screenshot a clip: formula bar → one empty row past the total, cols A–F.
 //   3. magick shot.png -resize 1408x -quality 82 public/sheets/budget.webp
 const feats = [
-  'Agents build whole spreadsheets for you',
+  'Claude or ChatGPT can build one for you',
   'Live formulas, conditional formatting & number formats',
   'Import & export CSV and XLSX',
-  'Plain markdown you own underneath',
+  'Saved as plain markdown',
 ];
 ---
 <section id="sheets" class="section">
   <div class="section-head reveal-up">
-    <p class="kicker"><span class="kicker-dot"></span>Spreadsheets</p>
     <h2 class="h2">Spreadsheets, built in.</h2>
     <p class="lede">
-      tela makes <strong>real spreadsheets</strong> — live formulas, conditional formatting and
-      number formats, with CSV and XLSX in and out. And because tela is agent-native, your agent
-      can build the whole sheet for you, from scratch: ask Claude or ChatGPT to <em>"build a Q3
-      marketing budget — a row per channel with spend against each cap, a totals row, and flag
-      anything over"</em> and it lays out the columns, writes the formulas, and styles it.
+      Any page can be a spreadsheet, with formulas, conditional formatting and CSV or XLSX
+      import. The budget below was built by asking Claude for "a Q3 budget per channel, with a
+      total and anything over its cap in red".
     </p>
   </div>
 
@@ -39,7 +36,6 @@ const feats = [
     <!-- Real screenshot of the live grid: framed viewer with a mock title-bar -->
     <div class="sheet-frame">
       <div class="sheet-bar">
-        <span class="sheet-dots" aria-hidden="true"><i></i><i></i><i></i></span>
         <span class="sheet-chips">
           <span class="sheet-chip sheet-chip--fx">fx</span>
           <span class="sheet-chip">CSV</span>
@@ -69,9 +65,7 @@ const feats = [
         </li>
       ))}
       <li class="sheet-note">
-        Formulas compute at read time — never baked into stored numbers. Sheets are
-        live-collaborative (cursors and presence), and semantic search reads the <em>computed</em>
-        values, not the raw formulas.
+        Several people can edit a sheet at once, and search reads the computed values.
       </li>
     </ul>
   </div>
@@ -112,11 +106,6 @@ const feats = [
     padding: 0.7rem 1.1rem;
     border-bottom: 1px solid var(--border);
     background: var(--surface-sunk);
-  }
-  .sheet-dots { display: inline-flex; gap: 0.4rem; }
-  .sheet-dots i {
-    width: 0.55rem; height: 0.55rem; border-radius: var(--radius-full);
-    background: var(--border-strong);
   }
   .sheet-chips { display: inline-flex; gap: 0.4rem; }
   .sheet-chip {

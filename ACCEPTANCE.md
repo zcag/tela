@@ -10,7 +10,7 @@
 ## "Done" means (agreed before any build)
 - The ONE core message is clear above the fold: **tela is the team wiki your AI agents can read and write — via a built-in MCP server, on markdown you self-host.** A visitor gets "agent-native wiki" in 5 seconds.
 - The committed aesthetic is realized: **refined developer-tool, Linear/Vercel tier — dark-first indigo-ink canvas, real product UI + real code as the heroes, a faint woven-grid (tela's loom) signature device.**
-- Scope: single-page landing — Hero · Agent/MCP section (centerpiece + signature moment) · "not-just-AI" pivot · Feature showcase (9 cards; `planned` cards visually muted + honest) · Honest comparison (head-to-head cards vs Notion/Confluence/Obsidian/git-repo/Outline, each crediting a genuine concession) · Pillars · Show-the-product · Search · Self-host/ownership · Credibility · FAQ · Final CTA · Footer. (Per CONTENT.md.)
+- Scope: single-page landing: Hero · Atlas · Ask · Agents (Claude + ChatGPT) · Editor · Feature grid · Sheets · Decks · Compare · Access control · Publish · Pricing · FAQ · Final CTA · Footer. (Updated 2026-12-18; copy lives in the components, rules in CONTENT.md.)
 
 ## Deterministic gates — HARD (must pass; can't be charmed) · `npm run gate`
 - [x] Render-health: builds, renders, no console errors

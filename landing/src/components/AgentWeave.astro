@@ -1,27 +1,27 @@
 ---
-// AgentWeave — the carved-out signature moment (motion-throttle-exempt).
-// Top: the SAME wiki exchange shown in two faithful, instantly-recognizable
-// app windows — Claude and ChatGPT — so "Already in Claude and ChatGPT" reads
-// at a glance. Below: tela's editor, where the loom threads sweep and the page
-// materializes as the assistant commits an edit. Reads in <5s as "the AI is
-// using the wiki from the apps I already use, not chatting about it." No JSON,
-// no code: the user never sees a raw tool call. Reduced-motion / no-JS render
-// the resolved frame. The app-window chrome uses --ext-* skin tokens (honest,
-// recognizable approximations — nominative fair use, not pixel-cloned).
-import EditorMock from './EditorMock.astro';
-
-// The chat turns, exactly as they'd appear in the chat app. `tool` turns are the
-// small "used a connector" indicators; the one flagged `commit` triggers the
-// page weave. The same conversation is shown in both windows — same connector,
-// same wiki, both apps.
-const turns = [
-  { who: 'user', text: 'What are the rollback steps for an incident?' },
-  { who: 'tool', text: 'Searched the wiki — Incident response' },
-  { who: 'bot',  text: 'Revert the image tag, re-probe /api/version, then purge the edge cache. Source: Incident response → Rollback.' },
-  { who: 'user', text: 'Add a note to purge the cache first.' },
-  { who: 'tool', text: 'Updated Incident response', commit: true },
-  { who: 'bot',  text: 'Done — added it under Rollback.' },
-];
+// AgentWeave: two recognizable app windows (Claude, ChatGPT), each showing a
+// different exchange that reads and edits the wiki through the connector. The
+// turns replay on scroll; reduced-motion / no-JS render the finished chats. The
+// app-window chrome uses --ext-* skin tokens (recognizable approximations,
+// nominative fair use, not pixel-cloned).
+const turnsBy: Record<string, { who: string; text: string; commit?: boolean }[]> = {
+  claude: [
+    { who: 'user', text: 'What are the rollback steps for an incident?' },
+    { who: 'tool', text: 'Searched the wiki: Incident response' },
+    { who: 'bot',  text: 'Revert the image tag, re-probe /api/version, then purge the edge cache. Source: Incident response → Rollback.' },
+    { who: 'user', text: 'Add a note to purge the cache first.' },
+    { who: 'tool', text: 'Updated Incident response', commit: true },
+    { who: 'bot',  text: 'Done. It is the first step under Rollback now.' },
+  ],
+  gpt: [
+    { who: 'user', text: 'Who is on call this week, and how do I page them?' },
+    { who: 'tool', text: 'Searched the wiki: On-call rotation' },
+    { who: 'bot',  text: 'Lee is primary until Friday, Sam is backup. Page through #incident with @on-call. Source: On-call rotation.' },
+    { who: 'user', text: 'Comment that the rotation table is missing next week.' },
+    { who: 'tool', text: 'Commented on On-call rotation', commit: true },
+    { who: 'bot',  text: 'Added a comment on the rotation table.' },
+  ],
+};
 
 // Claude's clay sunburst, drawn as radial spokes (recognizable, not cloned).
 const claudeRays = Array.from({ length: 12 }, (_, i) => {
@@ -50,21 +50,17 @@ const toolScopes = [
 // how you connect the chat apps — no install, no local proxy
 const connectSteps = [
   { n: '1', t: 'Add a connector', d: 'In Claude or ChatGPT, add tela as a connector.', code: 'telawiki.com/api/mcp' },
-  { n: '2', t: 'Sign in', d: 'One sign-in with your tela account. No token to paste.', code: 'OAuth 2.1' },
-  { n: '3', t: 'Use it', d: 'The assistant searches and edits the wiki, within your permissions.', code: '39 tools' },
+  { n: '2', t: 'Sign in', d: 'Sign in with your tela account. No token to copy.', code: 'OAuth 2.1' },
+  { n: '3', t: 'Use it', d: 'Ask about your docs, or ask for edits.', code: 'read + write' },
 ];
 ---
 
 <section id="agents" class="agentweave" data-agentweave>
   <div class="head">
-    <p class="eyebrow"><span class="eyebrow-dot"></span>The agent layer</p>
-    <h2 class="title">Already in Claude and ChatGPT.</h2>
+    <h2 class="title">Use it from Claude and ChatGPT.</h2>
     <p class="lede">
-      Your AI already lives in the chat apps you work in, so tela connects to them — instead of
-      bolting a chat box onto a wiki you'd have to go open. Connect once and the assistant searches
-      your docs, reads and writes pages, and adds comments, limited to what your account can access.
-      Below: the same wiki, answered and edited from both apps — the connector does the work, you
-      never leave the chat.
+      Add tela as a connector and your assistant can search the wiki, read and edit pages, and
+      leave comments. It sees only what your account can see.
     </p>
   </div>
 
@@ -84,7 +80,7 @@ const connectSteps = [
           </div>
 
           <div class="aw-chat" data-chat aria-hidden="true">
-            {turns.map((t, i) => (
+            {turnsBy[app.skin].map((t, i) => (
               t.who === 'tool' ? (
                 <div class="aw-turn tool" data-turn data-idx={i} data-commit={t.commit ? 'true' : 'false'}>
                   <span class="aw-tool">
@@ -120,12 +116,6 @@ const connectSteps = [
         </div>
       ))}
     </div>
-
-    <!-- BELOW: the wiki the agent is weaving -->
-    <div class="loomwrap">
-      <div class="sweep" data-sweep aria-hidden="true"></div>
-      <EditorMock staged class="loom-editor" />
-    </div>
   </div>
 
   <!-- the connect flow — the whole integration -->
@@ -149,7 +139,7 @@ const connectSteps = [
   <!-- the tool catalog, grouped by scope -->
   <div class="tools reveal-up">
     <div class="tools-head">
-      <h3 class="tools-title">39 tools, grouped by access</h3>
+      <h3 class="tools-title">What the connector can do</h3>
       <p class="tools-sub">Give an agent a read-only key, or one that can write. A key can be pinned to a single space.</p>
     </div>
     <div class="tools-grid">
@@ -163,10 +153,8 @@ const connectSteps = [
       ))}
     </div>
     <p class="tools-why">
-      The assistant reads from the wiki and writes back to it, so context carries from one session
-      to the next instead of being pasted in each time. It can also surface related pages, suggest
-      links while writing, and flag overlapping content — and even kick off an Atlas run and check
-      its status — so the knowledge base stays connected and current as it grows.
+      Because the assistant writes back to the wiki, what it learns in one chat is there for the
+      next one, and for your team.
     </p>
     <a class="tools-link" href="/mcp/">See the full tool catalog →</a>
   </div>
@@ -181,18 +169,6 @@ const connectSteps = [
   }
 
   .head { max-width: 46rem; }
-  .eyebrow {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-kicker);
-    color: var(--brand);
-    margin-bottom: 1rem;
-  }
-  .eyebrow-dot { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--brand); box-shadow: var(--glow-brand); }
   .title {
     font-family: var(--font-display);
     font-size: var(--text-3xl);
@@ -352,42 +328,6 @@ const connectSteps = [
   .aw-turn { transition: opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-out); }
   .aw-chat.playing .aw-turn { opacity: 0; transform: translateY(8px); }
   .aw-chat.playing .aw-turn.show { opacity: 1; transform: none; }
-
-  /* loom (editor + sweep) */
-  .loomwrap { position: relative; min-width: 0; }
-  .loom-editor { position: relative; z-index: 1; }
-  .sweep {
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    pointer-events: none;
-    border-radius: var(--radius-lg);
-    opacity: 0;
-    background:
-      repeating-linear-gradient(
-        to right,
-        var(--weave-thread) 0,
-        var(--weave-thread) 1px,
-        transparent 1px,
-        transparent var(--weave-cell)
-      );
-    -webkit-mask-image: linear-gradient(to right, transparent, #000 8%, #000 12%, transparent 22%);
-    mask-image: linear-gradient(to right, transparent, #000 8%, #000 12%, transparent 22%);
-    -webkit-mask-size: 460% 100%;
-    mask-size: 460% 100%;
-    -webkit-mask-position: 0% 0;
-    mask-position: 0% 0;
-  }
-  .loomwrap.is-weaving .sweep {
-    opacity: 0.9;
-    animation: sweep var(--dur-weave) var(--ease-in-out) forwards;
-  }
-  @keyframes sweep {
-    0%   { -webkit-mask-position: 0% 0;   mask-position: 0% 0;   opacity: 0; }
-    8%   { opacity: 0.9; }
-    92%  { opacity: 0.9; }
-    100% { -webkit-mask-position: 100% 0; mask-position: 100% 0; opacity: 0; }
-  }
 
   /* connect flow — three steps, the whole integration */
   .connect { margin-top: 1.75rem; }
@@ -550,17 +490,11 @@ const connectSteps = [
 </style>
 
 <script>
-  // The signature moment. Self-contained, guarded by reduced-motion + an
-  // IntersectionObserver so it only plays when scrolled into view, once.
-  // SSR renders both chats full + the finished page; JS replays it on scroll,
-  // revealing each turn in BOTH app windows in sync and weaving the page when
-  // the commit turn lands.
+  // Replays the chat turns once, when the section scrolls into view.
+  // SSR renders both chats in full; turns with the same index reveal together.
   const section = document.querySelector<HTMLElement>('[data-agentweave]');
   if (section) {
     const chats = Array.from(section.querySelectorAll<HTMLElement>('[data-chat]'));
-    const loom = section.querySelector<HTMLElement>('.loomwrap');
-    const lines = Array.from(section.querySelectorAll<HTMLElement>('[data-line]'));
-    // one panel's turns drive the timeline; both panels are identical
     const steps = chats[0] ? Array.from(chats[0].querySelectorAll<HTMLElement>('[data-turn]')) : [];
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -573,12 +507,7 @@ const connectSteps = [
         const isTool = steps[i].classList.contains('tool');
         await wait(isTool ? 520 : 760);
         section.querySelectorAll<HTMLElement>(`[data-idx="${i}"]`).forEach((t) => t.classList.add('show'));
-        if (steps[i].dataset.commit === 'true') {
-          loom?.classList.add('is-weaving');
-          const step = 1600 / Math.max(lines.length, 1);
-          lines.forEach((l, j) => setTimeout(() => l.classList.add('lit'), j * step));
-          await wait(1500);
-        }
+        if (steps[i].dataset.commit === 'true') await wait(900);
       }
     }
 

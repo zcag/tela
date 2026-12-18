@@ -18,7 +18,7 @@ const sources = [
     title: 'findRebooking',
     crumb: 'Disruptions ▸ Rebooking logic',
     gh: 'acme-air/ops/rebook.go#L62',
-    excerpt: 'Ranks open seats by priority — protected fares jump the queue.',
+    excerpt: 'Ranks open seats by priority. Protected fares go first.',
     when: '2w ago',
   },
 ];
@@ -33,11 +33,10 @@ seats on the next flight?
 ---
 <section id="ask" class="ask-section">
   <div class="ask-head reveal-up">
-    <p class="kicker"><span class="kicker-dot"></span>Ask your docs</p>
-    <h2 class="h2">Ask anything about your project. Get an answer that cites its sources.</h2>
+    <h2 class="h2">Ask a question, get an answer with sources.</h2>
     <p class="lede">
-      tela’s own AI answers from your own pages — the ones Atlas wrote and your team maintains —
-      <strong>citing every source</strong>, and saying so when they don’t cover it instead of guessing.
+      tela answers from your pages, whether Atlas or a person wrote them, and links each
+      claim to the page it came from. If the docs don’t cover it, it says so.
     </p>
   </div>
 
@@ -83,7 +82,7 @@ seats on the next flight?
           <p class="ans-text">Every affected passenger is rebooked automatically the moment a flight’s cancelled:<sup class="cite">1</sup></p>
           <pre class="dg-ascii">{flow}</pre>
           <p class="ans-text">
-            Protected passengers — tight connections, unaccompanied minors — get first pick of the open seats.<sup class="cite">2</sup>
+            Protected passengers (tight connections, unaccompanied minors) get first pick of the open seats.<sup class="cite">2</sup>
           </p>
         </div>
       </div>
@@ -113,33 +112,27 @@ seats on the next flight?
     <!-- SUPPORT rail -->
     <aside class="ask-rail">
       <div class="rail-item reveal-up">
-        <p class="rail-kick">How it knows your project</p>
+        <p class="rail-kick">How it finds the answer</p>
         <p class="rail-d">
-          Every page — written by Atlas or a human — is split into heading-aware chunks, embedded,
-          and indexed. Keyword full-text (Postgres) and vector similarity (<code>pgvector</code>) are
-          fused, so it pulls the section that answers the question, not just keyword hits.
+          Pages are indexed section by section. Search combines keyword matching with
+          meaning (<code>pgvector</code>), so it finds the right section even when the wording differs.
         </p>
       </div>
 
       <div class="rail-item reveal-up">
-        <p class="rail-kick">Prefer the raw section?</p>
+        <p class="rail-kick">Or just search</p>
         <p class="rail-d">
-          Search by meaning over the same index — it finds the section that answers you even when it
-          doesn’t share your words. Same retrieval, just the passage instead of an answer.
+          The same search is in the ⌘K palette, if you want the passage instead of a written answer.
         </p>
       </div>
 
       <div class="doors reveal-up">
         <p class="door"><span class="rs-tag">For your team</span> Ask inside tela, over every space you can read.</p>
-        <p class="door"><span class="rs-tag agent">For your agent</span> Claude and ChatGPT ground answers the same way, through the connector.</p>
+        <p class="door"><span class="rs-tag agent">For your agent</span> Claude and ChatGPT use the same search through the connector.</p>
       </div>
     </aside>
   </div>
 
-  <p class="ask-honest reveal-up">
-    Ask-your-docs needs an embedder and an LLM — both on for the hosted instance, metered by your
-    plan’s monthly answer allowance; self-hosting, point tela at any OpenAI-compatible model.
-  </p>
 </section>
 
 <style>
@@ -315,11 +308,6 @@ seats on the next flight?
   .door { margin: 0; font-size: var(--text-sm); color: var(--fg-soft); line-height: var(--leading-normal); padding-left: 0.85rem; border-left: 2px solid var(--border-strong); }
   .rs-tag { display: inline-block; font-family: var(--font-mono); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); margin-right: 0.4rem; }
   .rs-tag.agent { color: var(--brand); }
-
-  .ask-honest {
-    margin-top: 1.75rem; max-width: var(--measure);
-    font-size: var(--text-sm); color: var(--fg-faint); line-height: var(--leading-normal);
-  }
 
   @keyframes askblink { 0%, 50% { opacity: 1; } 50.01%, 100% { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .composer-caret { animation: none; } }

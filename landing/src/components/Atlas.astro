@@ -17,14 +17,14 @@ const steps = [
   },
   {
     n: '2',
-    t: 'It reads and writes',
-    d: 'Atlas extracts the real surface — routes, flags, env vars, models, state — then drafts grounded, cited pages and publishes the tree.',
-    code: 'spine → draft → publish',
+    t: 'It writes the pages',
+    d: 'Atlas lists what the code exposes (routes, flags, env vars, models), then writes cited pages for it.',
+    code: 'scan → write → publish',
   },
   {
     n: '3',
     t: 'It stays current',
-    d: 'A cheap probe checks for drift about every 15 minutes; on your schedule it regenerates only the sources that actually changed.',
+    d: 'It checks the source for changes every 15 minutes and, on your schedule, rewrites only what changed.',
     code: 'hourly · daily · weekly',
   },
 ];
@@ -42,14 +42,11 @@ const cites = ['handlers/deploy.go:64', 'cmd/deployd/main.go:30'];
 
 <section id="atlas" class="atlas" data-reveal-root>
   <div class="head reveal-up">
-    <p class="eyebrow"><span class="eyebrow-dot"></span>Atlas · documents itself</p>
-    <h2 class="title">Where do all these docs come from?</h2>
+    <h2 class="title">Atlas writes the first draft.</h2>
     <p class="lede">
-      <strong>Atlas writes them.</strong> Point Atlas at a source — a git repo or a Jira project —
-      and it reads the source, plans a wiki structure, drafts cited markdown pages, and publishes
-      them into a space as ordinary tela pages. Then it watches the source and regenerates when it
-      moves ahead. The pages are real tela pages — searchable, shareable, revisioned — the same wiki
-      your agents reason over.
+      Point Atlas at a git repo or a Jira project. It reads the source, plans the page tree,
+      writes each page with citations, and publishes them as normal tela pages you can edit.
+      When the source changes, it rewrites the pages that are out of date.
     </p>
   </div>
 
@@ -96,11 +93,11 @@ const cites = ['handlers/deploy.go:64', 'cmd/deployd/main.go:30'];
       <div class="cov-ring" data-cov style="--pct:92" role="img" aria-label="coverage 92 percent">
         <span class="cov-num">92<span class="cov-pct">%</span></span>
       </div>
-      <p class="cov-label">surface coverage</p>
-      <p class="cov-sub">covered against a deterministic spine — routes, flags, env vars, models, state — every citation resolved to <code>file:line</code>.</p>
+      <p class="cov-label">coverage</p>
+      <p class="cov-sub">of the routes, flags, env vars and models in the repo are documented. Each citation points to a <code>file:line</code>.</p>
     </div>
     <div class="cov-gaps">
-      <p class="gaps-label">Named gaps — what the docs don't cover yet</p>
+      <p class="gaps-label">Not documented yet</p>
       <ul class="gaps-list">
         {gaps.map((g) => (
           <li class="gap">
@@ -110,7 +107,7 @@ const cites = ['handlers/deploy.go:64', 'cmd/deployd/main.go:30'];
           </li>
         ))}
       </ul>
-      <p class="gaps-note">Measurably complete — not "the AI wrote something". Atlas regenerates the gaps until coverage clears your threshold.</p>
+      <p class="gaps-note">Atlas keeps filling gaps until coverage reaches the threshold you set.</p>
     </div>
   </div>
 
@@ -131,28 +128,21 @@ const cites = ['handlers/deploy.go:64', 'cmd/deployd/main.go:30'];
   <!-- supporting truths: credentials + the MCP loop tie-in -->
   <div class="notes reveal-up">
     <div class="note">
-      <p class="note-t">Your tokens stay yours</p>
+      <p class="note-t">Tokens stay private</p>
       <p class="note-d">
-        git and Jira tokens are named, reusable credentials owned by a user or an org — write-only
-        over the API, never written to a page or a log. Lend a private-repo token to an org project
-        without putting it in a shared pool; nothing's left behind if you leave.
+        Repo and Jira tokens are saved as named credentials on your account or your org. The API
+        never returns them, and they never appear in a page or a log.
       </p>
     </div>
     <div class="note">
-      <p class="note-t">In the loop with your agents</p>
+      <p class="note-t">Run it from Claude or ChatGPT</p>
       <p class="note-d">
-        Atlas is reachable over MCP, too — <code>atlas_list_projects</code>, <code>atlas_run</code>,
-        <code>atlas_run_status</code> let an agent in Claude or ChatGPT kick off and check a run, not
-        just read the result.
+        Claude and ChatGPT can start an Atlas run and check on it through the connector
+        (<code>atlas_run</code>, <code>atlas_run_status</code>).
       </p>
     </div>
   </div>
 
-  <p class="honesty reveal-up">
-    Two source types today — <strong>git and Jira</strong>. More are coming. We name what Atlas reads
-    rather than imply a catalog it doesn't have. Atlas needs an LLM endpoint and an embedder — both on
-    for the hosted instance; self-hosting, you point it at your own.
-  </p>
 
   <a class="more" href="https://telawiki.com/tela/docs">See how Atlas works →</a>
 </section>
@@ -166,18 +156,6 @@ const cites = ['handlers/deploy.go:64', 'cmd/deployd/main.go:30'];
   }
 
   .head { max-width: 48rem; }
-  .eyebrow {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    text-transform: uppercase;
-    letter-spacing: var(--tracking-kicker);
-    color: var(--brand);
-    margin-bottom: 1rem;
-  }
-  .eyebrow-dot { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--brand); box-shadow: var(--glow-brand); }
   .title {
     font-family: var(--font-display);
     font-size: var(--text-3xl);
@@ -482,15 +460,6 @@ const cites = ['handlers/deploy.go:64', 'cmd/deployd/main.go:30'];
   }
   .note-d { font-size: var(--text-sm); color: var(--fg-soft); line-height: var(--leading-normal); }
   .note-d code { font-family: var(--font-mono); font-size: 0.9em; color: var(--brand); }
-
-  .honesty {
-    margin-top: 1.5rem;
-    max-width: var(--measure);
-    font-size: var(--text-sm);
-    color: var(--fg-faint);
-    line-height: var(--leading-normal);
-  }
-  .honesty strong { color: var(--fg-soft); font-weight: 600; }
 
   .more {
     display: inline-block;

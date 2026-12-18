@@ -12,10 +12,10 @@
 //     --data-binary @../landing/tooling/showcase-deck.md   # -> {id, slides:[/d/<id>/<file>]}
 //   # fetch each frame, then: magick <png> -resize 1280x -quality 82 public/decks/slide-0N.webp
 const feats = [
-  'Agents build whole presentations for you',
-  'Present live — presenter mode, overview, draw',
+  'Claude or ChatGPT can write one for you',
+  'Presenter mode, overview and drawing',
   'Export to PDF, PPTX or PNG',
-  'Plain markdown you own underneath',
+  'Saved as plain markdown',
 ];
 // Real slides rendered from a tela deck. The viewer opens on a content slide
 // (the "What is tela?" define slide reads better than the cover); the filmstrip
@@ -35,13 +35,10 @@ const slides = [
 ---
 <section id="decks" class="section">
   <div class="section-head reveal-up">
-    <p class="kicker"><span class="kicker-dot"></span>Presentations</p>
     <h2 class="h2">Presentations, built in.</h2>
     <p class="lede">
-      tela makes <strong>real presentations</strong> — present them live in the browser, or
-      export to PDF, PPTX or PNG. And because tela is agent-native, your agent can build the
-      whole thing for you: ask Claude or ChatGPT to <em>"turn the launch notes into a 10-slide
-      talk"</em> and it does.
+      A page can also be a slide deck. Present it in the browser or export it to PDF, PPTX or
+      PNG. These slides came from asking for "a 9-slide intro to tela from the docs".
     </p>
   </div>
 
@@ -49,7 +46,6 @@ const slides = [
     <!-- Real rendered slides: a framed viewer + clickable filmstrip -->
     <div class="deck-frame" data-deck>
       <div class="deck-bar">
-        <span class="deck-dots" aria-hidden="true"><i></i><i></i><i></i></span>
         <span class="deck-chips">
           <span class="deck-chip deck-chip--go">Present</span>
           <span class="deck-chip">PDF</span>
@@ -98,8 +94,8 @@ const slides = [
         </li>
       ))}
       <li class="deck-note">
-        Slides are plain markdown underneath — portable like everything else in tela. Pick a
-        theme and accent; agents preview and fix their own slides before handing them over.
+        Pick a theme and an accent color. When an assistant writes a deck, it checks the
+        rendered slides and fixes layout problems before handing it over.
       </li>
     </ul>
   </div>
@@ -166,11 +162,6 @@ const slides = [
     padding: 0.7rem 1.1rem;
     border-bottom: 1px solid var(--border);
     background: var(--surface-sunk);
-  }
-  .deck-dots { display: inline-flex; gap: 0.4rem; }
-  .deck-dots i {
-    width: 0.55rem; height: 0.55rem; border-radius: var(--radius-full);
-    background: var(--border-strong);
   }
   .deck-chips { display: inline-flex; gap: 0.4rem; }
   .deck-chip {

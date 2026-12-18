@@ -1,15 +1,11 @@
 ---
-// EditorMock — a faithful representation of the tela app UI in the landing's
-// own tokens (NOT a screenshot): sidebar space/page tree, doc top-bar with
-// breadcrumb + live avatars, and a Milkdown-style markdown document. Lines carry
-// data-line indices so AgentWeave can materialize them one-by-one as the loom
-// threads sweep across. Used standalone in "show the product" too.
+// EditorMock: the tela app UI in the landing's own tokens (not a screenshot):
+// sidebar page tree, doc top-bar with breadcrumb + live avatars, and a
+// Milkdown-style markdown document.
 interface Props {
-  /** when true, document lines start hidden (revealed by the weave script) */
-  staged?: boolean;
   class?: string;
 }
-const { staged = false, class: klass = '' } = Astro.props;
+const { class: klass = '' } = Astro.props;
 
 const tree = [
   { label: 'Engineering', depth: 0, icon: 'space' },
@@ -21,7 +17,7 @@ const tree = [
 ];
 ---
 
-<div class:list={['editor', { staged }, klass]} data-editor>
+<div class:list={['editor', klass]} data-editor>
   <!-- window chrome -->
   <div class="chrome">
     <span class="dot"></span><span class="dot"></span><span class="dot"></span>
@@ -59,19 +55,19 @@ const tree = [
       </div>
 
       <article class="prose">
-        <div class="mock-h1" data-line="0">Incident response</div>
-        <p data-line="1">When a service degrades, the on-call engineer owns the timeline until handoff. Keep this page open during an incident.</p>
-        <div class="callout" data-line="2">
+        <div class="mock-h1">Incident response</div>
+        <p>When a service degrades, the on-call engineer owns the timeline until handoff. Keep this page open during an incident.</p>
+        <div class="callout">
           <span class="callout-ic">!</span>
           <span>Page <strong>@on-call</strong> before paging anyone else. The rotation lives in the linked runbook.</span>
         </div>
-        <div class="mock-h2" data-line="3">First five minutes</div>
+        <div class="mock-h2">First five minutes</div>
         <ul>
-          <li data-line="4">Acknowledge the alert and post in <span class="mention">#incident</span>.</li>
-          <li data-line="5">Open a timeline below — every action gets a timestamp.</li>
+          <li>Acknowledge the alert and post in <span class="mention">#incident</span>.</li>
+          <li>Open a timeline below and timestamp every action.</li>
         </ul>
-        <pre class="code" data-line="6" tabindex="0" aria-label="terminal command"><span class="cl"><span class="tk">tela</span> incident open <span class="st">"api-latency"</span> --sev <span class="st">2</span></span></pre>
-        <p class="cursor-line" data-line="7"><span class="caret"></span></p>
+        <pre class="code" tabindex="0" aria-label="terminal command"><span class="cl"><span class="tk">tela</span> incident open <span class="st">"api-latency"</span> --sev <span class="st">2</span></span></pre>
+        <p class="cursor-line"><span class="caret"></span></p>
       </article>
     </section>
   </div>
@@ -256,19 +252,6 @@ const tree = [
   }
   @keyframes blink { 0%, 50% { opacity: 1; } 50.01%, 100% { opacity: 0; } }
 
-  /* Staged lines are VISIBLE by default (server-rendered static frame survives
-     no-JS / no-trigger). Only once AgentWeave's script arms the section
-     (.is-animating) do they hide, then reveal one-by-one via .lit as the loom
-     sweeps. Reduced-motion never arms → content just stays at rest. */
-  :global([data-agentweave].is-animating) .editor.staged [data-line] {
-    opacity: 0;
-    transform: translateY(6px);
-    transition: opacity var(--dur-slow) var(--ease-out), transform var(--dur-slow) var(--ease-out);
-  }
-  :global([data-agentweave].is-animating) .editor.staged [data-line].lit {
-    opacity: 1;
-    transform: none;
-  }
   @media (prefers-reduced-motion: reduce) {
     .caret { animation: none; }
   }
