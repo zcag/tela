@@ -42,7 +42,7 @@ func parseAdminUserWindow(q string, now time.Time) adminUserWindow {
 	case "3m":
 		return adminUserWindow{
 			Key: "3m",
-			Cut: now.AddDate(0, 0, -90).Format("2006-01-02 15:04:05"),
+			Cut: now.AddDate(0, 0, -90).Format(time.DateTime),
 			// Current month plus the two before it — three calendar months, the
 			// finest grain cloud_usage can answer.
 			PeriodCut: now.AddDate(0, -2, 0).Format("2006-01"),
@@ -50,7 +50,7 @@ func parseAdminUserWindow(q string, now time.Time) adminUserWindow {
 	default:
 		return adminUserWindow{
 			Key:       "1m",
-			Cut:       now.AddDate(0, 0, -30).Format("2006-01-02 15:04:05"),
+			Cut:       now.AddDate(0, 0, -30).Format(time.DateTime),
 			PeriodCut: now.Format("2006-01"),
 		}
 	}
@@ -175,7 +175,7 @@ func loadAdminUserMetrics(ctx context.Context, d *sql.DB, w adminUserWindow) map
 	}
 
 	// The same measure over a FIXED last-30-days, for the lifecycle segment.
-	cut30 := time.Now().UTC().AddDate(0, 0, -30).Format("2006-01-02 15:04:05")
+	cut30 := time.Now().UTC().AddDate(0, 0, -30).Format(time.DateTime)
 	for id, n := range scanInt64Map(ctx, d,
 		`SELECT uid, COUNT(DISTINCT day) FROM (`+activeDaysUnion+`) x GROUP BY uid`, cut30) {
 		at(id).Days30 = n

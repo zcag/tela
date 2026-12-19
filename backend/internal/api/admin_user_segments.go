@@ -38,7 +38,7 @@ func classifySegment(m *adminUserMetrics, lastActive *string, now time.Time) str
 	// Nothing in the last 30 days of activity, and no recent session either.
 	quiet := m.Days30 == 0
 	if quiet && lastActive != nil {
-		if t, err := time.Parse("2006-01-02 15:04:05", *lastActive); err == nil {
+		if t, err := time.Parse(time.DateTime, *lastActive); err == nil {
 			quiet = now.Sub(t) > segChurnDays*24*time.Hour
 		}
 	}

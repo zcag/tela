@@ -175,7 +175,7 @@ func TestLookupAPIKey_RejectsExpired(t *testing.T) {
 	ctx := context.Background()
 
 	uid := seedUserDirect(t, d, "alice", true)
-	past := time.Now().UTC().Add(-time.Hour).Format("2006-01-02 15:04:05")
+	past := time.Now().UTC().Add(-time.Hour).Format(time.DateTime)
 	raw, _ := seedAPIKeyDB(t, d, uid, ScopeWrite, nil, &past, "expired-key")
 
 	if _, err := LookupAPIKey(ctx, d, LoadAPIKeySecret(), raw); !errors.Is(err, ErrInvalidAPIKey) {

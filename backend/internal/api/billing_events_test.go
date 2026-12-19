@@ -253,7 +253,7 @@ func TestTrialSweepIgnoresAncientTrials(t *testing.T) {
 func TestEventsGCKeepsBillingRows(t *testing.T) {
 	d := testdb.New(t)
 	ctx := context.Background()
-	old := time.Now().UTC().AddDate(0, 0, -400).Format("2006-01-02 15:04:05")
+	old := time.Now().UTC().AddDate(0, 0, -400).Format(time.DateTime)
 	for _, typ := range []string{evtBillingPaid, evtPageView} {
 		if _, err := d.ExecContext(ctx,
 			`INSERT INTO events (type, created_at) VALUES ($1, $2)`, typ, old); err != nil {

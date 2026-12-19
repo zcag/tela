@@ -11,10 +11,6 @@ import (
 const (
 	pageBodiesDefaultLimit = 200
 	pageBodiesMaxLimit     = 500
-
-	// sinceLayout matches the rest of the API's datetime-on-wire shape:
-	// SQLite's datetime('now') output, UTC, no 'Z' suffix.
-	sinceLayout = "2006-01-02 15:04:05"
 )
 
 // pageBodyDTO is the slim wire shape returned by the bodies endpoint. The
@@ -64,7 +60,7 @@ func (s *Server) ListPageBodies(w http.ResponseWriter, r *http.Request) {
 
 	var sinceStr string
 	if raw := q.Get("since"); raw != "" {
-		if _, err := time.Parse(sinceLayout, raw); err != nil {
+		if _, err := time.Parse(time.DateTime, raw); err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", "since must be 'YYYY-MM-DD HH:MM:SS' UTC")
 			return
 		}

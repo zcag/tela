@@ -77,7 +77,7 @@ func (s *Server) ListAPIKeyAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	var beforeArg any
 	if v := r.URL.Query().Get("before"); v != "" {
-		if _, err := time.Parse("2006-01-02 15:04:05", v); err != nil {
+		if _, err := time.Parse(time.DateTime, v); err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", "before must be a 'YYYY-MM-DD HH:MM:SS' timestamp")
 			return
 		}

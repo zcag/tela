@@ -127,7 +127,7 @@ func (s *Server) GetPublicSpaceFeed(w http.ResponseWriter, r *http.Request) {
 // telaTimeToRFC1123Z converts a tela TEXT timestamp ('YYYY-MM-DD HH:MM:SS' UTC)
 // to the RFC1123Z form RSS/HTTP dates use. Empty string on parse failure.
 func telaTimeToRFC1123Z(s string) string {
-	t, err := time.Parse("2006-01-02 15:04:05", s)
+	t, err := time.Parse(time.DateTime, s)
 	if err != nil {
 		return ""
 	}

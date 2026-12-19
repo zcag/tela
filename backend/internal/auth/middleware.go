@@ -100,7 +100,7 @@ func LoadSessionAndSlide(ctx context.Context, d *sql.DB, sessionID string) (*Use
 		return nil, ErrInvalidSession
 	}
 
-	newExpires := time.Now().UTC().Add(SessionMaxAge).Format("2006-01-02 15:04:05")
+	newExpires := time.Now().UTC().Add(SessionMaxAge).Format(time.DateTime)
 	if _, err := d.ExecContext(ctx,
 		`UPDATE sessions SET expires_at = $1, last_seen_at = tela_now() WHERE id = $2`,
 		newExpires, sessionID); err != nil {
@@ -121,7 +121,7 @@ func CreateSession(ctx context.Context, d *sql.DB, userID int64, userAgent strin
 		return "", err
 	}
 	id := base64.RawURLEncoding.EncodeToString(buf)
-	expires := time.Now().UTC().Add(SessionMaxAge).Format("2006-01-02 15:04:05")
+	expires := time.Now().UTC().Add(SessionMaxAge).Format(time.DateTime)
 	var orgID sql.NullInt64
 	if oc, ok := OrgContextFromContext(ctx); ok {
 		orgID = sql.NullInt64{Int64: oc.OrgID, Valid: true}

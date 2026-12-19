@@ -243,14 +243,14 @@ func TestSendDueDigests_MondayWeeklyGate(t *testing.T) {
 	sa := seedSpace(t, d, "Amy", "amy-s", a)
 	seedPageInSpace(t, d, sa, nil, "Fresh", "content")
 	enableWeeklyDigest(t, d, a, "amy@example.com")
-	setDigestLastSent(t, d, a, anchor.Add(time.Hour).Format(tsLayout))
+	setDigestLastSent(t, d, a, anchor.Add(time.Hour).Format(time.DateTime))
 
 	// B: sent BEFORE the anchor (last week) → due now.
 	b := seedUser(t, d, "ben", "benpw1234", false)
 	sb := seedSpace(t, d, "Ben", "ben-s", b)
 	seedPageInSpace(t, d, sb, nil, "Fresh", "content")
 	enableWeeklyDigest(t, d, b, "ben@example.com")
-	setDigestLastSent(t, d, b, anchor.Add(-time.Hour).Format(tsLayout))
+	setDigestLastSent(t, d, b, anchor.Add(-time.Hour).Format(time.DateTime))
 
 	n, err := srv.SendDueDigests(context.Background(), false)
 	if err != nil {

@@ -42,7 +42,7 @@ func newEmailToken() (raw, hash string, err error) {
 // nowStamp is the SQLite datetime('now') equivalent for values written from
 // Go, so they sort/compare against schema-generated timestamps.
 func nowStamp() string {
-	return time.Now().UTC().Format("2006-01-02 15:04:05")
+	return time.Now().UTC().Format(time.DateTime)
 }
 
 func hashEmailToken(raw string) string {
@@ -57,7 +57,7 @@ func createEmailToken(ctx context.Context, ex emailTokenExec, userID int64, kind
 	if err != nil {
 		return "", err
 	}
-	expires := time.Now().UTC().Add(ttl).Format("2006-01-02 15:04:05")
+	expires := time.Now().UTC().Add(ttl).Format(time.DateTime)
 	if _, err := ex.ExecContext(ctx,
 		`INSERT INTO email_tokens(user_id, kind, token_hash, expires_at) VALUES ($1, $2, $3, $4)`,
 		userID, kind, hash, expires); err != nil {

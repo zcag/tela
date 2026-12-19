@@ -8,7 +8,7 @@ import (
 func TestClassifySegment(t *testing.T) {
 	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 	ts := func(daysAgo int) *string {
-		s := now.AddDate(0, 0, -daysAgo).Format("2006-01-02 15:04:05")
+		s := now.AddDate(0, 0, -daysAgo).Format(time.DateTime)
 		return &s
 	}
 

@@ -65,7 +65,7 @@ func davClientMtime(r *http.Request) time.Time {
 // davMtimeStamp renders a client mtime in tela's canonical TEXT datetime format
 // (the same 'YYYY-MM-DD HH:MM:SS' UTC the timestamp columns use, so a stamped
 // value is directly comparable to updated_at).
-func davMtimeStamp(t time.Time) string { return t.UTC().Format(davTimeLayout) }
+func davMtimeStamp(t time.Time) string { return t.UTC().Format(time.DateTime) }
 
 // davAcceptClientMtime reports whether the file the client just PUT is exactly
 // what tela would now serve at that path — the condition for letting the

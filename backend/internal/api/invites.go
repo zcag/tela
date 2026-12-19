@@ -41,7 +41,7 @@ type inviteTarget struct {
 
 // inviteExpiry is the wire/DB timestamp an invite minted now expires at.
 func inviteExpiry() string {
-	return time.Now().UTC().Add(inviteTokenTTL).Format("2006-01-02 15:04:05")
+	return time.Now().UTC().Add(inviteTokenTTL).Format(time.DateTime)
 }
 
 // mintInvite refreshes the outstanding invite for (scope, email) and inserts a

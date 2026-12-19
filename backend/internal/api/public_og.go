@@ -111,7 +111,7 @@ func jsonLD(v any) string {
 // telaTimeToRFC3339 converts a tela TEXT timestamp to RFC3339 (for schema.org
 // date fields). Empty on parse failure.
 func telaTimeToRFC3339(s string) string {
-	t, err := time.Parse("2006-01-02 15:04:05", s)
+	t, err := time.Parse(time.DateTime, s)
 	if err != nil {
 		return ""
 	}

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -125,10 +126,10 @@ func (s *Server) mcpAtlasRunStatus(ctx context.Context, req *mcp.CallToolRequest
 		Status: run.Status, Stage: run.Stage, Err: run.Err, Stats: run.Stats,
 	}
 	if !run.StartedAt.IsZero() {
-		v.StartedAt = run.StartedAt.UTC().Format("2006-01-02 15:04:05")
+		v.StartedAt = run.StartedAt.UTC().Format(time.DateTime)
 	}
 	if !run.FinishedAt.IsZero() {
-		v.FinishedAt = run.FinishedAt.UTC().Format("2006-01-02 15:04:05")
+		v.FinishedAt = run.FinishedAt.UTC().Format(time.DateTime)
 	}
 	if c := run.Coverage; c != nil {
 		v.Coverage = &atlasCoverageView{

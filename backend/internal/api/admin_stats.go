@@ -183,9 +183,9 @@ func (s *Server) AdminStats(w http.ResponseWriter, r *http.Request) {
 		idx[d] = i
 	}
 	cut30 := days[0] + " 00:00:00"
-	cut14 := now.AddDate(0, 0, -14).Format("2006-01-02 15:04:05")
-	cut7 := now.AddDate(0, 0, -7).Format("2006-01-02 15:04:05")
-	cut1 := now.AddDate(0, 0, -1).Format("2006-01-02 15:04:05")
+	cut14 := now.AddDate(0, 0, -14).Format(time.DateTime)
+	cut7 := now.AddDate(0, 0, -7).Format(time.DateTime)
+	cut1 := now.AddDate(0, 0, -1).Format(time.DateTime)
 
 	out := adminStats{
 		Days:     days,
@@ -346,7 +346,7 @@ func (s *Server) AdminStats(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// --- Knowledge health ---
-	staleCut := now.AddDate(0, 0, -staleAfterDays).Format("2006-01-02 15:04:05")
+	staleCut := now.AddDate(0, 0, -staleAfterDays).Format(time.DateTime)
 	_ = s.DB.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM pages WHERE deleted_at IS NULL AND updated_at < $1`, staleCut).Scan(&out.StalePages)
 	_ = s.DB.QueryRowContext(ctx,

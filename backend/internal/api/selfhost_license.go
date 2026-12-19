@@ -249,7 +249,7 @@ func (s *Server) reconcileSelfHostLicense(ctx context.Context, evt billing.Event
 			periodEnd = *evt.Data.CurrentPeriodEnd
 		}
 		expiresAt := periodEnd.AddDate(0, 0, selfHostLicenseGraceDays)
-		expStr := expiresAt.UTC().Format("2006-01-02 15:04:05")
+		expStr := expiresAt.UTC().Format(time.DateTime)
 
 		// Already issued for this exact period? Then this is a redelivery or a
 		// same-term update — do NOT re-mint (a fresh signature would make the stored

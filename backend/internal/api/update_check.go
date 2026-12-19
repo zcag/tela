@@ -222,7 +222,7 @@ func (s *Server) updateStatusDTO() updateStatusDTO {
 		UpdateAvailable: s.availableUpdate() != "",
 	}
 	if !st.CheckedAt.IsZero() {
-		d.CheckedAt = st.CheckedAt.Format("2006-01-02 15:04:05") // UTC, the wire format everywhere else
+		d.CheckedAt = st.CheckedAt.Format(time.DateTime) // UTC, the wire format everywhere else
 	}
 	return d
 }

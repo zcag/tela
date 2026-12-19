@@ -496,7 +496,7 @@ func (s *Server) StreamAtlasRun(w http.ResponseWriter, r *http.Request) {
 			var stage, level, at string
 			if rows.Scan(&stage, &level, &e.Msg, &e.Cur, &e.Total, &at) == nil {
 				e.RunID, e.Stage, e.Level = runID, core.StageName(stage), core.EventLevel(level)
-				if t, perr := time.Parse("2006-01-02 15:04:05", at); perr == nil {
+				if t, perr := time.Parse(time.DateTime, at); perr == nil {
 					e.At = t
 				}
 				send(e)

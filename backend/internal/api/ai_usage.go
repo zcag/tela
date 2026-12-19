@@ -57,7 +57,7 @@ func (s *Server) AdminAIUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	cut := time.Now().UTC().AddDate(0, 0, -7*12).Format("2006-01-02 15:04:05")
+	cut := time.Now().UTC().AddDate(0, 0, -7*12).Format(time.DateTime)
 	out := aiUsageOut{Weeks: []aiUsageWeek{}, Models: []aiUsageModel{}}
 
 	if rows, err := s.DB.QueryContext(ctx, `

@@ -44,7 +44,7 @@ func (s *Server) pageEpistemic(ctx context.Context, p models.Page) *EpistemicSta
 	es := &EpistemicStatus{UpdatedAt: p.UpdatedAt, Provenance: "human"}
 
 	// Freshness — from updated_at and an optional review_every_days prop.
-	if t, err := time.Parse("2006-01-02 15:04:05", p.UpdatedAt); err == nil {
+	if t, err := time.Parse(time.DateTime, p.UpdatedAt); err == nil {
 		es.AgeDays = int(time.Since(t).Hours() / 24)
 	}
 	reviewEvery := 0

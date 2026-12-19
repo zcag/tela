@@ -19,12 +19,8 @@ import (
 // back. Reads serve pagemd.Encode bytes; writes buffer and flush through
 // ApplyFileSync on Close/Stat; directories enumerate the page tree.
 
-// davTimeLayout is tela's canonical TEXT datetime ('YYYY-MM-DD HH:MM:SS' UTC,
-// the SQLite-era format kept across the Postgres move). Parsed for getlastmodified.
-const davTimeLayout = "2006-01-02 15:04:05"
-
 func davModTime(ts string) time.Time {
-	t, err := time.Parse(davTimeLayout, ts)
+	t, err := time.Parse(time.DateTime, ts)
 	if err != nil {
 		return time.Unix(0, 0).UTC()
 	}

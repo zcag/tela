@@ -142,5 +142,5 @@ func BackfillAdminEmailFromEnv(ctx context.Context, d *sql.DB) {
 // (datetime('now') equivalent), so values inserted from Go sort/compare
 // against SQLite-generated ones.
 func nowStamp() string {
-	return time.Now().UTC().Format("2006-01-02 15:04:05")
+	return time.Now().UTC().Format(time.DateTime)
 }

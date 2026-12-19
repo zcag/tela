@@ -176,7 +176,7 @@ func (s *Server) HandleOGImage(w http.ResponseWriter, r *http.Request) {
 	// can vary across builds, so the weak form is the honest one. Key on the
 	// page's updated_at unix second, which bumps on every body/title edit.
 	var updatedUnix int64
-	if t, perr := time.Parse(sinceLayout, updatedAt); perr == nil {
+	if t, perr := time.Parse(time.DateTime, updatedAt); perr == nil {
 		updatedUnix = t.Unix()
 	}
 	// Resolve the org brand (logo/accent/name) for this card. Folding its

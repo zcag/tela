@@ -419,7 +419,7 @@ func TestAPIKeyAudit_TsRoundTripFormat(t *testing.T) {
 	if len(env.Audit) != 1 {
 		t.Fatalf("audit len=%d, want 1", len(env.Audit))
 	}
-	if _, err := time.Parse("2006-01-02 15:04:05", env.Audit[0].Ts); err != nil {
+	if _, err := time.Parse(time.DateTime, env.Audit[0].Ts); err != nil {
 		t.Fatalf("ts=%q does not parse as YYYY-MM-DD HH:MM:SS: %v", env.Audit[0].Ts, err)
 	}
 }

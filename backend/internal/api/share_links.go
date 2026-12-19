@@ -36,13 +36,12 @@ import (
 // gate on /share/{token} and the FE share-mode UI ship in later M15 slices.
 
 const (
-	shareTokenBytes   = 8                     // → 11-char base64.RawURLEncoding token (64-bit)
-	shareSecretBytes  = 32                    // HMAC-SHA256 key length
-	shareTokenRetries = 3                     // INSERT retries on UNIQUE collision
-	shareRateLimit    = 5                     // password attempts per (token, IP)
-	shareRateWindow   = time.Minute           // rolling window for the limiter
-	shareSubtreeDepth = 50                    // recursive-CTE depth cap
-	tsLayout          = "2006-01-02 15:04:05" // canonical 'YYYY-MM-DD HH:MM:SS' wire format
+	shareTokenBytes   = 8           // → 11-char base64.RawURLEncoding token (64-bit)
+	shareSecretBytes  = 32          // HMAC-SHA256 key length
+	shareTokenRetries = 3           // INSERT retries on UNIQUE collision
+	shareRateLimit    = 5           // password attempts per (token, IP)
+	shareRateWindow   = time.Minute // rolling window for the limiter
+	shareSubtreeDepth = 50          // recursive-CTE depth cap
 )
 
 // shareLink mirrors a row in share_links. PasswordHash / ExpiresAt / RevokedAt
@@ -461,7 +460,7 @@ func shareLinkActive(s *shareLink) bool {
 		return false
 	}
 	if s.ExpiresAt.Valid {
-		t, err := time.Parse(tsLayout, s.ExpiresAt.String)
+		t, err := time.Parse(time.DateTime, s.ExpiresAt.String)
 		if err == nil && !t.After(time.Now().UTC()) {
 			return false
 		}
@@ -472,14 +471,14 @@ func shareLinkActive(s *shareLink) bool {
 // parseFutureExpires normalises a client-supplied expires_at: must match the
 // canonical 'YYYY-MM-DD HH:MM:SS' format AND be strictly in the future.
 func parseFutureExpires(raw string) (string, error) {
-	t, err := time.Parse(tsLayout, raw)
+	t, err := time.Parse(time.DateTime, raw)
 	if err != nil {
 		return "", err
 	}
 	if !t.After(time.Now().UTC()) {
 		return "", errors.New("expires_at must be in the future")
 	}
-	return t.UTC().Format(tsLayout), nil
+	return t.UTC().Format(time.DateTime), nil
 }
 
 // shareEditGate resolves a page for the share manager and enforces the

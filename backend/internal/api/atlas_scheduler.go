@@ -86,7 +86,7 @@ func (m *atlasManager) killStuckRuns(ctx context.Context) {
 
 	now := time.Now()
 	for _, h := range hits {
-		t, err := time.Parse(atlasTSLayout, h.startedAt)
+		t, err := time.Parse(time.DateTime, h.startedAt)
 		if err != nil || now.Sub(t) < atlasRunTimeout {
 			continue
 		}
@@ -126,7 +126,7 @@ func (m *atlasManager) detectStaleness(ctx context.Context) {
 		}
 		var last time.Time
 		if checked != "" {
-			last, _ = time.Parse(atlasTSLayout, checked)
+			last, _ = time.Parse(time.DateTime, checked)
 		}
 		if last.IsZero() || !now.Before(last.Add(atlasDetectInterval)) {
 			dueIDs = append(dueIDs, id)
@@ -236,7 +236,7 @@ func (m *atlasManager) pollRegen(ctx context.Context) {
 	for _, d := range pending {
 		var last time.Time
 		if d.last != "" {
-			last, _ = time.Parse(atlasTSLayout, d.last)
+			last, _ = time.Parse(time.DateTime, d.last)
 		}
 		if !atlasIsDue(d.cadence, last, now) {
 			continue

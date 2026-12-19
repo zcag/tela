@@ -191,7 +191,7 @@ func atoiSafe(s string) int {
 }
 
 func ageDaysFromTs(ts string) int {
-	t, err := time.Parse("2006-01-02 15:04:05", ts)
+	t, err := time.Parse(time.DateTime, ts)
 	if err != nil {
 		return 0
 	}

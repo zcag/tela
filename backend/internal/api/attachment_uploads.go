@@ -117,7 +117,7 @@ func (s *Server) requestAttachmentUploadCore(ctx context.Context, u *auth.User, 
 	// Opportunistic sweep of stale tracking rows — bounds table growth without a
 	// cron. created_at is sortable text (YYYY-MM-DD HH:MM:SS UTC).
 	_, _ = s.DB.ExecContext(ctx, `DELETE FROM attachment_uploads WHERE created_at < $1`,
-		time.Now().Add(-24*time.Hour).UTC().Format("2006-01-02 15:04:05"))
+		time.Now().Add(-24*time.Hour).UTC().Format(time.DateTime))
 
 	idb := make([]byte, 16)
 	if _, err := rand.Read(idb); err != nil {

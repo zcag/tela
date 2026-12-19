@@ -58,7 +58,7 @@ func TestAuditWriter_SubmitInsertsRow(t *testing.T) {
 	if method != "GET" || path != "/api/spaces" || statusCode != 200 {
 		t.Fatalf("row mismatch: method=%q path=%q status=%d", method, path, statusCode)
 	}
-	if len(ts) != len("2006-01-02 15:04:05") {
+	if len(ts) != len(time.DateTime) {
 		t.Fatalf("ts=%q does not match YYYY-MM-DD HH:MM:SS shape", ts)
 	}
 }

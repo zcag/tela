@@ -285,7 +285,7 @@ func TestShareLinks_Create_NonMember(t *testing.T) {
 
 func TestShareLinks_Create_PastExpiry(t *testing.T) {
 	env := newShareTestEnv(t)
-	past := time.Now().Add(-time.Hour).UTC().Format("2006-01-02 15:04:05")
+	past := time.Now().Add(-time.Hour).UTC().Format(time.DateTime)
 	resp, err := postJSON(env.adminC,
 		fmt.Sprintf("%s/api/pages/%d/shares", env.tsURL, env.page),
 		fmt.Sprintf(`{"include_descendants":false,"expires_at":%q}`, past))
@@ -749,7 +749,7 @@ func TestShareGet_Expired_Returns404(t *testing.T) {
 	env := newShareTestEnv(t)
 	sh := mustShareCreate(t, env.adminC, env.tsURL, env.page,
 		`{"include_descendants":false}`)
-	past := time.Now().Add(-time.Hour).UTC().Format("2006-01-02 15:04:05")
+	past := time.Now().Add(-time.Hour).UTC().Format(time.DateTime)
 	if _, err := env.db.Exec(`UPDATE share_links SET expires_at = $1 WHERE id = $2`, past, sh.ID); err != nil {
 		t.Fatalf("backdate expiry: %v", err)
 	}

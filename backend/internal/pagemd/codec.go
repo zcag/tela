@@ -146,7 +146,7 @@ func mapTitle(m map[string]any) string {
 // surfaced `updated` hint is directly comparable to a page's updated_at column.
 func scalarTimeStr(v any) string {
 	if t, ok := v.(time.Time); ok {
-		return t.UTC().Format("2006-01-02 15:04:05")
+		return t.UTC().Format(time.DateTime)
 	}
 	return strings.TrimSpace(fmt.Sprintf("%v", v))
 }
