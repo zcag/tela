@@ -179,7 +179,10 @@ func (s *Server) Logout(w http.ResponseWriter, r *http.Request) {
 		if uid != 0 {
 			s.recordRequestEvent(r, eventInput{Type: evtAuthLogout, ActorUserID: &uid, ActorLabel: uname})
 		}
-		_ = auth.DeleteSession(r.Context(), s.DB, c.Value)
+		if err := auth.DeleteSession(r.Context(), s.DB, c.Value); err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", "logout failed")
+			return
+		}
 	}
 	auth.SetSessionCookie(w, "")
 	w.WriteHeader(http.StatusNoContent)

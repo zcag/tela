@@ -48,7 +48,7 @@ func (s *Server) DigestPreview(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) buildDigest(ctx context.Context, u *auth.User, since time.Time) (mailer.DigestData, error) {
 	now := time.Now().UTC()
-	sinceStr := since.Format(tsLayout)
+	sinceStr := since.Format(time.DateTime)
 	// Page deep-links resolve per-page to the owning org's custom domain (see
 	// digestPageLink). The non-page "chrome" links (header, settings, unsubscribe) have
 	// no single page to key off, so they use the recipient's own home host.
@@ -209,8 +209,11 @@ func (s *Server) DigestUnsubscribe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid unsubscribe link")
 		return
 	}
-	_, _ = s.DB.ExecContext(r.Context(),
-		`UPDATE users SET digest_frequency = 'off' WHERE id = $1`, uid)
+	if _, err := s.DB.ExecContext(r.Context(),
+		`UPDATE users SET digest_frequency = 'off' WHERE id = $1`, uid); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "could not unsubscribe, please try the link again")
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(`<!doctype html><meta charset="utf-8"><body style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:#f3f3f7;padding:60px 20px;text-align:center;color:#15161c;"><div style="max-width:420px;margin:0 auto;background:#fff;border:1px solid #e6e6ef;border-radius:12px;padding:32px;"><div style="height:4px;background:#4f46e5;border-radius:2px;width:40px;margin:0 auto 20px;"></div><h1 style="font-size:20px;margin:0 0 8px;">Unsubscribed</h1><p style="color:#5b6270;font-size:14px;line-height:1.5;margin:0;">You won't get the weekly digest anymore. You can turn it back on any time in notification settings.</p></div></body>`))
 }
@@ -338,13 +341,13 @@ func digestWeekAnchor(now time.Time) time.Time {
 // dryRun builds + counts without claiming or sending.
 func (s *Server) SendDueDigests(ctx context.Context, dryRun bool) (sent int, err error) {
 	now := time.Now().UTC()
-	nowStr := now.Format(tsLayout)
+	nowStr := now.Format(time.DateTime)
 	// The fixed weekly send moment: the most recent Monday 05:00 UTC (08:00 UTC+3) at/before
 	// now. A user is due when they haven't been sent since it. The anchor is
 	// constant all week, so each user can be claimed at most once per week — that
 	// (with the atomic claim + advisory lock) is what makes double-sends
 	// impossible across ticks, redeploys, and instances.
-	anchor := digestWeekAnchor(now).Format(tsLayout)
+	anchor := digestWeekAnchor(now).Format(time.DateTime)
 
 	// Serialize the whole job on a single connection's session advisory lock.
 	conn, err := s.DB.Conn(ctx)
@@ -393,7 +396,7 @@ func (s *Server) SendDueDigests(ctx context.Context, dryRun bool) (sent int, err
 	for _, d := range users {
 		since := now.AddDate(0, 0, -7)
 		if d.lastSent != "" {
-			if t, e := time.Parse(tsLayout, d.lastSent); e == nil {
+			if t, e := time.Parse(time.DateTime, d.lastSent); e == nil {
 				since = t
 			}
 		}
@@ -441,7 +444,7 @@ func (s *Server) SendDueDigests(ctx context.Context, dryRun bool) (sent int, err
 // and fully idempotent. A short initial delay avoids a boot storm.
 func (s *Server) digestLoop(ctx context.Context) {
 	slog.Info("digest: weekly loop started",
-		"next_anchor", digestWeekAnchor(time.Now().UTC().AddDate(0, 0, 7)).Format(tsLayout),
+		"next_anchor", digestWeekAnchor(time.Now().UTC().AddDate(0, 0, 7)).Format(time.DateTime),
 		"tick", "hourly")
 	timer := time.NewTimer(2 * time.Minute)
 	defer timer.Stop()
@@ -880,7 +883,7 @@ func dateRange(a, b time.Time) string {
 }
 
 func relTime(ts string, now time.Time) string {
-	t, err := time.Parse(tsLayout, ts)
+	t, err := time.Parse(time.DateTime, ts)
 	if err != nil {
 		return ""
 	}
