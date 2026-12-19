@@ -13,7 +13,7 @@ import (
 // Existing rows are grandfathered — the guard only runs on create (Register +
 // org create), never retroactively.
 
-// reservedHandles are top-level paths the SPA / API already own; a handle equal
+// reservedHandles are top-level paths the SPA, API or marketing landing own; a handle equal
 // to one of these would be unreachable (the route shadows it). Kept lowercase;
 // reservedHandle compares case-insensitively.
 var reservedHandles = map[string]bool{
@@ -25,6 +25,8 @@ var reservedHandles = map[string]bool{
 	"well-known": true, "metrics": true, "sitemap": true, "favicon": true,
 	"robots": true, "verify-email": true, "forgot-password": true,
 	"reset-password": true,
+	"compare": true, "alternatives": true, "mcp": true, "pricing": true,
+	"privacy": true, "terms": true, "support": true,
 }
 
 // reservedHandle reports whether h is a reserved top-level word that cannot be
