@@ -236,7 +236,7 @@ func LookupAPIKey(ctx context.Context, d *sql.DB, secret []byte, rawKey string) 
 		return nil, ErrInvalidAPIKey
 	}
 	if expiresAt.Valid {
-		t, perr := time.Parse("2006-01-02 15:04:05", expiresAt.String)
+		t, perr := time.Parse(time.DateTime, expiresAt.String)
 		if perr == nil && !t.After(time.Now().UTC()) {
 			return nil, ErrInvalidAPIKey
 		}
@@ -246,16 +246,7 @@ func LookupAPIKey(ctx context.Context, d *sql.DB, secret []byte, rawKey string) 
 		k.SpaceID = &v
 	}
 
-	// Non-blocking last_used_at stamp. The goroutine outlives the request
-	// intentionally — failures are logged and dropped. Using d.ExecContext
-	// with a fresh background context keeps it independent of the request
-	// timeline so the response isn't held up by the write.
-	go func(id int64) {
-		if _, ierr := d.ExecContext(context.Background(),
-			`UPDATE api_keys SET last_used_at = tela_now() WHERE id = $1`, id); ierr != nil {
-			slog.Error("auth: api_key last_used_at update failed", "key_id", id, "err", ierr)
-		}
-	}(k.ID)
+	stampAPIKeyUsed(d, k.ID)
 
 	return &k, nil
 }
@@ -344,4 +335,31 @@ func scopeAllowsRequest(scope, method, path string) bool {
 		return false
 	}
 	return scopeAllowsMethod(scope, method)
+}
+
+const apiKeyStampInterval = time.Minute
+
+type apiKeyStampKey struct {
+	db *sql.DB
+	id int64
+}
+
+var apiKeyStampThrottle sync.Map // apiKeyStampKey -> time.Time
+
+// stampAPIKeyUsed writes last_used_at at most once per key per interval, off the
+// request path and with its own deadline, so a busy token (a sync client issues a
+// WebDAV call per file) does not queue a write per request on the pool.
+func stampAPIKeyUsed(d *sql.DB, id int64) {
+	now := time.Now()
+	if last, ok := apiKeyStampThrottle.Load(apiKeyStampKey{d, id}); ok && now.Sub(last.(time.Time)) < apiKeyStampInterval {
+		return
+	}
+	apiKeyStampThrottle.Store(apiKeyStampKey{d, id}, now)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := d.ExecContext(ctx, `UPDATE api_keys SET last_used_at = tela_now() WHERE id = $1`, id); err != nil {
+			slog.Error("auth: api_key last_used_at update failed", "key_id", id, "err", err)
+		}
+	}()
 }

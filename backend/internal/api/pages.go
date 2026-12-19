@@ -1377,11 +1377,8 @@ func (s *Server) applyMoveTx(ctx context.Context, tx *sql.Tx, u *auth.User, k *a
 		}
 	}
 
-	for i, sid := range finalList {
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE pages SET position = $1 WHERE id = $2`, int64(i), sid); err != nil {
-			return models.Page{}, &apiErr{http.StatusInternalServerError, "internal", "renumber new siblings failed"}
-		}
+	if err := renumberSiblings(ctx, tx, finalList); err != nil {
+		return models.Page{}, &apiErr{http.StatusInternalServerError, "internal", "renumber new siblings failed"}
 	}
 
 	if !sameGroup {
@@ -1389,11 +1386,8 @@ func (s *Server) applyMoveTx(ctx context.Context, tx *sql.Tx, u *auth.User, k *a
 		if err != nil {
 			return models.Page{}, &apiErr{http.StatusInternalServerError, "internal", "list old siblings failed"}
 		}
-		for i, sid := range oldSiblingIDs {
-			if _, err := tx.ExecContext(ctx,
-				`UPDATE pages SET position = $1 WHERE id = $2`, int64(i), sid); err != nil {
-				return models.Page{}, &apiErr{http.StatusInternalServerError, "internal", "renumber old siblings failed"}
-			}
+		if err := renumberSiblings(ctx, tx, oldSiblingIDs); err != nil {
+			return models.Page{}, &apiErr{http.StatusInternalServerError, "internal", "renumber old siblings failed"}
 		}
 	}
 
@@ -1405,6 +1399,18 @@ func (s *Server) applyMoveTx(ctx context.Context, tx *sql.Tx, u *auth.User, k *a
 		return models.Page{}, &apiErr{http.StatusInternalServerError, "internal", "append change_log failed"}
 	}
 	return moved, nil
+}
+
+// renumberSiblings sets position = index for each id in order, in one statement.
+func renumberSiblings(ctx context.Context, tx *sql.Tx, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `
+		UPDATE pages p SET position = o.ord - 1
+		  FROM unnest($1::bigint[]) WITH ORDINALITY AS o(id, ord)
+		 WHERE p.id = o.id`, ids)
+	return err
 }
 
 func buildPageTree(ctx context.Context, db *sql.DB, spaceID int64) ([]*pageNode, error) {

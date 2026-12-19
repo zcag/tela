@@ -83,19 +83,22 @@ func (s *Service) writeChunks(ctx context.Context, ct chunkTable, id int64, rows
 		`DELETE FROM `+ct.table+` WHERE `+ct.idCol+` = $1`, id); err != nil {
 		return err
 	}
-	for _, r := range rows {
-		var emb any // NULL, not "", for a chunk we haven't embedded yet
-		if r.emb != "" {
-			emb = r.emb
-		}
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO `+ct.table+`
-			  (`+ct.idCol+`, ord, heading_path, content, content_hash, embedding, embed_model)
-			VALUES ($1, $2, $3, $4, $5, $6::vector, $7)`,
-			id, r.ord, r.hp, r.content, r.hash, emb, model,
-		); err != nil {
-			return err
-		}
+	if len(rows) == 0 {
+		return tx.Commit()
+	}
+	ords := make([]int64, len(rows))
+	hps, contents, hashes, embs := make([]string, len(rows)), make([]string, len(rows)), make([]string, len(rows)), make([]string, len(rows))
+	for i, r := range rows {
+		ords[i], hps[i], contents[i], hashes[i], embs[i] = int64(r.ord), r.hp, r.content, r.hash, r.emb
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO `+ct.table+`
+		  (`+ct.idCol+`, ord, heading_path, content, content_hash, embedding, embed_model)
+		SELECT $1, t.ord, t.hp, t.content, t.hash, NULLIF(t.emb, '')::vector, $7
+		  FROM unnest($2::int[], $3::text[], $4::text[], $5::text[], $6::text[]) AS t(ord, hp, content, hash, emb)`,
+		id, ords, hps, contents, hashes, embs, model,
+	); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -139,14 +142,19 @@ func (s *Service) storeVectors(ctx context.Context, ct chunkTable, id int64, bat
 		return err
 	}
 	defer tx.Rollback()
+	ords := make([]int64, len(batch))
+	lits := make([]string, len(batch))
 	for j, i := range batch {
-		lit := vecLiteral(vecs[j])
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE `+ct.table+` SET embedding = $1::vector, updated_at = tela_now()
-			 WHERE `+ct.idCol+` = $2 AND ord = $3`, lit, id, rows[i].ord); err != nil {
-			return err
-		}
-		rows[i].emb = lit
+		ords[j], lits[j] = int64(rows[i].ord), vecLiteral(vecs[j])
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE `+ct.table+` c SET embedding = t.emb::vector, updated_at = tela_now()
+		  FROM unnest($2::int[], $3::text[]) AS t(ord, emb)
+		 WHERE c.`+ct.idCol+` = $1 AND c.ord = t.ord`, id, ords, lits); err != nil {
+		return err
+	}
+	for j, i := range batch {
+		rows[i].emb = lits[j]
 	}
 	return tx.Commit()
 }
