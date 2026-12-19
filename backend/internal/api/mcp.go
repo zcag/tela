@@ -346,6 +346,24 @@ func mcpUnauthErr() *mcp.CallToolResult {
 // still in-flight (result NULL) gets a transient idempotency_in_progress error;
 // a key reused for a different tool is rejected. Storage failures fall back to
 // running fn (best-effort: idempotency degrades, it never blocks the write).
+const idempotencyClaimTimeout = 5 * time.Minute
+
+// takeOverStaleIdempotencyClaim claims an in-flight row whose owner never
+// finished (process died mid-call, or the release DELETE failed). One
+// conditional UPDATE, so of two racing retries only one wins it.
+func takeOverStaleIdempotencyClaim(ctx context.Context, db *sql.DB, userID int64, key string) bool {
+	res, err := db.ExecContext(ctx,
+		`UPDATE idempotency_keys SET created_at = tela_now()
+		  WHERE user_id = $1 AND idem_key = $2 AND result IS NULL
+		    AND created_at < to_char((now() AT TIME ZONE 'UTC') - make_interval(secs => $3), 'YYYY-MM-DD HH24:MI:SS')`,
+		userID, key, idempotencyClaimTimeout.Seconds())
+	if err != nil {
+		return false
+	}
+	n, _ := res.RowsAffected()
+	return n == 1
+}
+
 func mcpIdempotent[T any](ctx context.Context, db *sql.DB, userID int64, key, tool string, fn func() (*mcp.CallToolResult, T, error)) (*mcp.CallToolResult, T, error) {
 	var zero T
 	if key == "" {
@@ -370,15 +388,17 @@ func mcpIdempotent[T any](ctx context.Context, db *sql.DB, userID int64, key, to
 			return mcpErr(&apiErr{http.StatusConflict, "idempotency_key_reused",
 				"idempotency key already used for a different tool"}), zero, nil
 		}
-		if !result.Valid {
+		if !result.Valid && !takeOverStaleIdempotencyClaim(ctx, db, userID, key) {
 			return mcpErr(&apiErr{http.StatusConflict, "idempotency_in_progress",
 				"a request with this idempotency key is still in progress; retry shortly"}), zero, nil
 		}
-		var out T
-		if err := json.Unmarshal([]byte(result.String), &out); err != nil {
-			return fn() // corrupt memo — best-effort
+		if result.Valid {
+			var out T
+			if err := json.Unmarshal([]byte(result.String), &out); err != nil {
+				return fn() // corrupt memo — best-effort
+			}
+			return nil, out, nil
 		}
-		return nil, out, nil
 	}
 	// We claimed the key — execute, then memoize on success / release on failure.
 	callRes, out, err := fn()

@@ -29,9 +29,7 @@ func StartEventsGC(ctx context.Context, d *sql.DB) {
 	days := retentionDays()
 	slog.Info("events: retention GC", "retention_days", days, "sweep_interval", eventsGCInterval)
 	go func() {
-		if err := purgeEventsOlderThan(ctx, d, days); err != nil {
-			slog.Error("events: GC initial sweep failed", "err", err)
-		}
+		sweepRetention(ctx, d, days)
 		t := time.NewTicker(eventsGCInterval)
 		defer t.Stop()
 		for {
@@ -39,12 +37,24 @@ func StartEventsGC(ctx context.Context, d *sql.DB) {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				if err := purgeEventsOlderThan(ctx, d, days); err != nil {
-					slog.Error("events: GC sweep failed", "err", err)
-				}
+				sweepRetention(ctx, d, days)
 			}
 		}
 	}()
+}
+
+const idempotencyKeyRetentionDays = 7
+
+func sweepRetention(ctx context.Context, d *sql.DB, eventDays int) {
+	if err := purgeEventsOlderThan(ctx, d, eventDays); err != nil {
+		slog.Error("events: GC sweep failed", "err", err)
+	}
+	if _, err := d.ExecContext(ctx,
+		`DELETE FROM idempotency_keys
+		  WHERE created_at < to_char((now() AT TIME ZONE 'UTC') - make_interval(days => $1), 'YYYY-MM-DD HH24:MI:SS')`,
+		idempotencyKeyRetentionDays); err != nil {
+		slog.Error("idempotency keys: GC sweep failed", "err", err)
+	}
 }
 
 // retentionDays resolves the configured events retention. Shared with the trial
