@@ -60,6 +60,10 @@ jobs:
           TELA_TEST_DATABASE_URL: postgres://tela:tela@localhost:5432/postgres?sslmode=disable
         run: go test ./...
 
+      - name: Check reachable vulnerabilities
+        working-directory: backend
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
   mcp-integration:
     name: MCP <-> backend integration
     runs-on: ubuntu-latest
