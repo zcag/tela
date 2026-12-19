@@ -460,15 +460,9 @@ func (s *Server) PatchAtlasProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_json", "could not parse request body")
 		return
 	}
-	if req.Name != nil {
-		if *req.Name == "" {
-			writeError(w, http.StatusBadRequest, "invalid_name", "name cannot be empty")
-			return
-		}
-		if _, err := s.DB.ExecContext(r.Context(), `UPDATE atlas_projects SET name=$1 WHERE id=$2`, *req.Name, projectID); err != nil {
-			writeError(w, http.StatusInternalServerError, "internal", "update project failed")
-			return
-		}
+	if req.Name != nil && *req.Name == "" {
+		writeError(w, http.StatusBadRequest, "invalid_name", "name cannot be empty")
+		return
 	}
 	if req.Cadence != nil {
 		if !atlasCadences[*req.Cadence] {
@@ -486,36 +480,35 @@ func (s *Server) PatchAtlasProject(w http.ResponseWriter, r *http.Request) {
 			writeError(w, ae.Status, ae.Code, ae.Message)
 			return
 		}
-		if _, err := s.DB.ExecContext(r.Context(), `UPDATE atlas_projects SET cadence=$1 WHERE id=$2`, *req.Cadence, projectID); err != nil {
-			writeError(w, http.StatusInternalServerError, "internal", "update project failed")
-			return
-		}
 	}
-	if req.AutoUpdate != nil {
-		if _, err := s.DB.ExecContext(r.Context(), `UPDATE atlas_projects SET auto_update=$1 WHERE id=$2`, boolToInt(*req.AutoUpdate), projectID); err != nil {
-			writeError(w, http.StatusInternalServerError, "internal", "update project failed")
-			return
-		}
-	}
+	var outputSpaceID, outputParentID *int64
 	if req.Output != nil && req.Output.SpaceID != nil {
 		if ae := s.atlasOutputSpaceWritable(r.Context(), u, *req.Output.SpaceID); ae != nil {
 			writeError(w, ae.Status, ae.Code, ae.Message)
 			return
 		}
-		var parentPageID *int64
-		if req.Output.ParentPageID != nil {
-			if !s.pageInSpace(r.Context(), *req.Output.ParentPageID, *req.Output.SpaceID) {
-				writeError(w, http.StatusBadRequest, "invalid_parent", "parent_page_id must be a page in the output space")
-				return
-			}
-			parentPageID = req.Output.ParentPageID
-		}
-		if _, err := s.DB.ExecContext(r.Context(),
-			`UPDATE atlas_projects SET output_space_id=$1, output_parent_page_id=$2 WHERE id=$3`,
-			*req.Output.SpaceID, nullableInt64(parentPageID), projectID); err != nil {
-			writeError(w, http.StatusInternalServerError, "internal", "update project failed")
+		if req.Output.ParentPageID != nil && !s.pageInSpace(r.Context(), *req.Output.ParentPageID, *req.Output.SpaceID) {
+			writeError(w, http.StatusBadRequest, "invalid_parent", "parent_page_id must be a page in the output space")
 			return
 		}
+		outputSpaceID, outputParentID = req.Output.SpaceID, req.Output.ParentPageID
+	}
+	var autoUpdate *int
+	if req.AutoUpdate != nil {
+		v := boolToInt(*req.AutoUpdate)
+		autoUpdate = &v
+	}
+	if _, err := s.DB.ExecContext(r.Context(),
+		`UPDATE atlas_projects SET
+		   name = COALESCE($2, name),
+		   cadence = COALESCE($3, cadence),
+		   auto_update = COALESCE($4, auto_update),
+		   output_space_id = COALESCE($5, output_space_id),
+		   output_parent_page_id = CASE WHEN $5::bigint IS NULL THEN output_parent_page_id ELSE $6 END
+		 WHERE id = $1`,
+		projectID, req.Name, req.Cadence, autoUpdate, nullableInt64(outputSpaceID), nullableInt64(outputParentID)); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "update project failed")
+		return
 	}
 	d, err := s.loadProjectDTO(r.Context(), projectID)
 	if err != nil {

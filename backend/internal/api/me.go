@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -52,18 +53,20 @@ func (s *Server) UpdateMyProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out := map[string]any{}
+	var sets []string
+	var args []any
+	set := func(col string, v, echo any) {
+		args = append(args, v)
+		sets = append(sets, fmt.Sprintf("%s = $%d", col, len(args)))
+		out[col] = echo
+	}
 	if req.DisplayName != nil {
 		displayName := strings.TrimSpace(*req.DisplayName)
 		if len(displayName) > maxDisplayNameLen {
 			writeError(w, http.StatusBadRequest, "invalid_display_name", "display name exceeds 80 characters")
 			return
 		}
-		if _, err := s.DB.ExecContext(r.Context(),
-			`UPDATE users SET display_name = $1, updated_at = tela_now() WHERE id = $2`, displayName, u.ID); err != nil {
-			writeError(w, http.StatusInternalServerError, "internal", "update profile failed")
-			return
-		}
-		out["display_name"] = displayName
+		set("display_name", displayName, displayName)
 	}
 	if req.Bio != nil {
 		bio := strings.TrimSpace(*req.Bio)
@@ -71,34 +74,20 @@ func (s *Server) UpdateMyProfile(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_bio", "bio exceeds 280 characters")
 			return
 		}
-		if _, err := s.DB.ExecContext(r.Context(),
-			`UPDATE users SET bio = $1, updated_at = tela_now() WHERE id = $2`, bio, u.ID); err != nil {
-			writeError(w, http.StatusInternalServerError, "internal", "update profile failed")
-			return
-		}
-		out["bio"] = bio
+		set("bio", bio, bio)
 	}
-	// On/off UI preferences: one INTEGER 0/1 column each, keyed like the JSON.
-	for _, pref := range []struct {
-		val *bool
-		col string
-	}{
-		{req.ShowBackfillDot, "show_backfill_dot"},
-		{req.ShowSelectionActions, "show_selection_actions"},
-	} {
-		if pref.val == nil {
-			continue
-		}
-		v := 0
-		if *pref.val {
-			v = 1
-		}
-		if _, err := s.DB.ExecContext(r.Context(),
-			`UPDATE users SET `+pref.col+` = $1, updated_at = tela_now() WHERE id = $2`, v, u.ID); err != nil {
-			writeError(w, http.StatusInternalServerError, "internal", "update profile failed")
-			return
-		}
-		out[pref.col] = *pref.val
+	if req.ShowBackfillDot != nil {
+		set("show_backfill_dot", boolToInt(*req.ShowBackfillDot), *req.ShowBackfillDot)
+	}
+	if req.ShowSelectionActions != nil {
+		set("show_selection_actions", boolToInt(*req.ShowSelectionActions), *req.ShowSelectionActions)
+	}
+	args = append(args, u.ID)
+	if _, err := s.DB.ExecContext(r.Context(),
+		`UPDATE users SET `+strings.Join(sets, ", ")+fmt.Sprintf(`, updated_at = tela_now() WHERE id = $%d`, len(args)),
+		args...); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "update profile failed")
+		return
 	}
 	writeJSON(w, http.StatusOK, out)
 }
