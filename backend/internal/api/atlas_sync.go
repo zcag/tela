@@ -54,15 +54,12 @@ func atlasNextDueStr(autoUpdate bool, cadence, lastRefreshAt string) string {
 	if lastRefreshAt == "" {
 		return ""
 	}
-	t, err := time.Parse(atlasTSLayout, lastRefreshAt)
+	t, err := time.Parse(time.DateTime, lastRefreshAt)
 	if err != nil {
 		return ""
 	}
-	return t.Add(interval).UTC().Format(atlasTSLayout)
+	return t.Add(interval).UTC().Format(time.DateTime)
 }
-
-// atlasTSLayout is tela's canonical TEXT timestamp wire format (UTC).
-const atlasTSLayout = "2006-01-02 15:04:05"
 
 // coreSourceFrom maps a persisted source row to the engine's core.Source (its
 // scope + pinned ref). Shared by run construction and the delta/freshness probes.
@@ -123,7 +120,7 @@ func (m *atlasManager) StartDelta(ctx context.Context, sourceID int64) (int64, b
 		return 0, false, &apiErr{http.StatusServiceUnavailable, "ai_unavailable", "atlas needs both an embedder (TELA_RAG_EMBED_URL) and a chat model (TELA_LLM_URL)"}
 	}
 	if m.sourceHasNonTerminalRun(ctx, sourceID) {
-		return 0, false, &apiErr{http.StatusConflict, "run_active", "a run is already queued or in progress for this source"}
+		return 0, false, errRunActive
 	}
 
 	src, err := m.loadSource(ctx, sourceID)
@@ -178,6 +175,9 @@ func (m *atlasManager) StartDelta(ctx context.Context, sourceID int64) (int64, b
 		   FROM atlas_sources s JOIN atlas_projects p ON p.id = s.project_id
 		  WHERE s.id = $1 RETURNING id`,
 		sourceID, baselineID, string(csJSON)).Scan(&runID); err != nil {
+		if isUniqueConstraintErr(err) {
+			return 0, false, errRunActive
+		}
 		return 0, false, &apiErr{http.StatusInternalServerError, "internal", "create run failed"}
 	}
 	m.signalDispatch() // enqueue — the dispatcher starts it when a run slot is free

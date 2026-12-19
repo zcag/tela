@@ -18,10 +18,6 @@ import (
 	"github.com/zcag/tela/backend/internal/atlas/engine"
 )
 
-// tsLayout is tela's canonical TEXT timestamp wire format (UTC), the same one
-// the rest of the backend stores Go times as (see internal/api/share_links.go).
-const tsLayout = "2006-01-02 15:04:05"
-
 // Store implements engine.EngineStore over the atlas_* Postgres tables.
 type Store struct{ db *sql.DB }
 
@@ -37,7 +33,7 @@ func fmtTime(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.UTC().Format(tsLayout)
+	return t.UTC().Format(time.DateTime)
 }
 
 // parseTime is the inverse of fmtTime: "" → zero, otherwise the parsed UTC time.
@@ -45,7 +41,7 @@ func parseTime(s string) time.Time {
 	if s == "" {
 		return time.Time{}
 	}
-	t, _ := time.Parse(tsLayout, s)
+	t, _ := time.Parse(time.DateTime, s)
 	return t
 }
 
@@ -326,14 +322,13 @@ func (s *Store) bulk(query string, n int, do func(*sql.Stmt, int) error) error {
 	if err != nil {
 		return err
 	}
+	defer tx.Rollback()
 	stmt, err := tx.Prepare(query)
 	if err != nil {
-		tx.Rollback()
 		return err
 	}
 	for i := 0; i < n; i++ {
 		if err := do(stmt, i); err != nil {
-			tx.Rollback()
 			return err
 		}
 	}

@@ -56,7 +56,7 @@ func (m *atlasManager) StartRun(ctx context.Context, sourceID int64) (int64, *ap
 		return 0, &apiErr{http.StatusServiceUnavailable, "ai_unavailable", "atlas needs both an embedder (TELA_RAG_EMBED_URL) and a chat model (TELA_LLM_URL)"}
 	}
 	if m.sourceHasNonTerminalRun(ctx, sourceID) {
-		return 0, &apiErr{http.StatusConflict, "run_active", "a run is already queued or in progress for this source"}
+		return 0, errRunActive
 	}
 	src, err := m.loadSource(ctx, sourceID)
 	if err == sql.ErrNoRows {
@@ -82,6 +82,9 @@ func (m *atlasManager) StartRun(ctx context.Context, sourceID int64) (int64, *ap
 		   FROM atlas_sources s JOIN atlas_projects p ON p.id = s.project_id
 		  WHERE s.id = $1 RETURNING id`,
 		sourceID).Scan(&runID); err != nil {
+		if isUniqueConstraintErr(err) {
+			return 0, errRunActive
+		}
 		return 0, &apiErr{http.StatusInternalServerError, "internal", "create run failed"}
 	}
 
@@ -214,6 +217,8 @@ func (m *atlasManager) signalDispatch() {
 
 // sourceHasNonTerminalRun is the one-run-per-source guard, DB-backed: a queued
 // run isn't in the in-memory active set, so the old map check would miss it.
+var errRunActive = &apiErr{http.StatusConflict, "run_active", "a run is already queued or in progress for this source"}
+
 func (m *atlasManager) sourceHasNonTerminalRun(ctx context.Context, sourceID int64) bool {
 	var n int
 	_ = m.s.DB.QueryRowContext(ctx,
