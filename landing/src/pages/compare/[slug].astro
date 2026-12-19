@@ -5,6 +5,7 @@
 import Prose from '../../layouts/Prose.astro';
 import { competitors, COMPARE_UPDATED } from '../../data/compare';
 import type { Competitor } from '../../data/compare';
+import { altLists } from '../../data/alternatives';
 
 export function getStaticPaths() {
   return competitors.map((c) => ({ params: { slug: c.slug }, props: { c } }));
@@ -33,8 +34,14 @@ const faqs = [
     q: `When is ${c.name} the better choice?`,
     a: c.whenBetter,
   },
+  {
+    q: `Does ${c.name} have an MCP server?`,
+    a: c.mcpAnswer,
+  },
   ...(c.faqs ?? []),
 ];
+
+const altList = altLists.find((l) => l.compare === c.slug);
 
 const related = (c.related ?? [])
   .map((slug) => competitors.find((o) => o.slug === slug))
@@ -136,10 +143,13 @@ const related = (c.related ?? [])
     </Fragment>
   ))}
 
-  {related.length > 0 && (
+  {(related.length > 0 || altList) && (
     <Fragment>
       <h2>Related comparisons</h2>
       <ul>
+        {altList && (
+          <li><a href={`/alternatives/${altList.slug}/`}>{altList.heading}</a></li>
+        )}
         {related.map((o) => (
           <li><a href={`/compare/${o.slug}/`}>tela vs {o.name}</a>: {o.heading}</li>
         ))}
@@ -157,60 +167,3 @@ const related = (c.related ?? [])
 
   <p class="source">{c.source} tela facts current as of {updated}.</p>
 </Prose>
-
-<style>
-  /* Token-only: colors via var(--*), spacing on the 4px grid (rem), like Prose. */
-  .cmp-scroll {
-    overflow-x: auto;
-    margin: 1.5rem 0 2rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-  }
-  .cmp {
-    width: 100%;
-    min-width: 34rem;
-    border-collapse: collapse;
-    font-size: var(--text-sm);
-  }
-  .cmp caption.sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-    border: 0;
-  }
-  .cmp th,
-  .cmp td {
-    text-align: left;
-    vertical-align: top;
-    padding: 0.75rem 1rem;
-    border-bottom: 1px solid var(--border);
-  }
-  .cmp thead th {
-    color: var(--fg);
-    font-weight: 600;
-    background: var(--surface-sunk);
-    white-space: nowrap;
-  }
-  .cmp tbody th[scope='row'] {
-    color: var(--fg);
-    font-weight: 600;
-    width: 12rem;
-  }
-  .cmp td { color: var(--fg-soft); }
-  .cmp tbody tr:last-child th,
-  .cmp tbody tr:last-child td { border-bottom: 0; }
-  /* tela's column is the earned highlight. */
-  .cmp .is-tela { background: var(--surface); }
-  .cmp thead th.is-tela { color: var(--brand-strong); }
-
-  .source {
-    margin-top: 2.5rem;
-    font-size: var(--text-xs);
-    color: var(--fg-faint);
-  }
-</style>

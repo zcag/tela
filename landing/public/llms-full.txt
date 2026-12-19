@@ -59,6 +59,8 @@ None of them combine all of it: a wiki that documents itself from your sources a
 - Home: https://telawiki.com/
 - Live instance: https://telawiki.com/login
 - MCP server docs: https://telawiki.com/mcp
+- Compare pages: https://telawiki.com/compare/
+- Alternatives lists: https://telawiki.com/alternatives/
 - GitHub: https://github.com/zcag/tela
 - MCP proxy (npm): https://www.npmjs.com/package/tela-mcp
 - REST API description (OpenAPI 3.1): https://telawiki.com/openapi.json

@@ -1,0 +1,54 @@
+---
+import Prose from '../../layouts/Prose.astro';
+import { altLists, ALTERNATIVES_UPDATED } from '../../data/alternatives';
+---
+
+<Prose
+  title="Wiki and docs tool alternatives, compared (2026) | tela"
+  description="Lists of the best alternatives to GitBook, Confluence, Notion, Coda, Outline, BookStack, Docusaurus and AFFiNE: open-source and self-hosted options, with what each is worse at."
+  kicker="Alternatives"
+  heading="Alternatives to the wiki and docs tools you know"
+  updated={ALTERNATIVES_UPDATED}
+>
+  <script type="application/ld+json" is:inline slot="head" set:html={JSON.stringify({
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'CollectionPage',
+        '@id': 'https://telawiki.com/alternatives/#page',
+        name: 'Alternatives to the wiki and docs tools you know',
+        url: 'https://telawiki.com/alternatives/',
+        inLanguage: 'en',
+        isPartOf: { '@id': 'https://telawiki.com/#website' },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://telawiki.com/' },
+          { '@type': 'ListItem', position: 2, name: 'Alternatives', item: 'https://telawiki.com/alternatives/' },
+        ],
+      },
+    ],
+  })} />
+
+  <p class="lead">
+    Each list below covers the real options for replacing one tool: open-source and
+    self-hosted ones first where that is what people ask for, hosted ones where they are
+    honestly the better fit. tela is our product and appears in most of them; every
+    entry, ours included, says what it is worse at.
+  </p>
+
+  <ul class="tool-grid">
+    {altLists.map((l) => (
+      <li>
+        <a href={`/alternatives/${l.slug}/`}>{l.target} alternatives</a>
+        <span class="desc">{l.heading}</span>
+      </li>
+    ))}
+  </ul>
+
+  <p>
+    Looking for a head-to-head instead? The <a href="/compare/">compare pages</a> put tela
+    next to one tool at a time, feature by feature.
+  </p>
+</Prose>

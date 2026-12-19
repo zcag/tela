@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { competitorSlugs } from '../data/compare';
+import { altLists } from '../data/alternatives';
 
 // Build-time sitemap. Enumerates the static pages under src/pages and emits
 // trailing-slash canonical URLs (matching <link rel="canonical">), with a
@@ -19,6 +20,7 @@ const HINTS: Record<string, { changefreq: string; priority: string }> = {
   '/mcp/': { changefreq: 'weekly', priority: '0.8' },
   '/pricing/': { changefreq: 'weekly', priority: '0.9' },
   '/compare/': { changefreq: 'monthly', priority: '0.8' },
+  '/alternatives/': { changefreq: 'monthly', priority: '0.8' },
   '/privacy/': { changefreq: 'yearly', priority: '0.3' },
   '/terms/': { changefreq: 'yearly', priority: '0.3' },
   '/support/': { changefreq: 'yearly', priority: '0.4' },
@@ -32,12 +34,14 @@ export const GET: APIRoute = () => {
     .filter((p) => !p.includes('['))
     .map((p) => (p === 'index' ? '/' : `/${p.replace(/\/index$/, '')}/`));
   const comparePaths = competitorSlugs.map((s) => `/compare/${s}/`);
-  const paths = [...staticPaths, ...comparePaths]
+  const altPaths = altLists.map((l) => `/alternatives/${l.slug}/`);
+  const paths = [...staticPaths, ...comparePaths, ...altPaths]
     .filter((p, i, a) => a.indexOf(p) === i && !NOINDEX.has(p))
     .sort();
 
   const urls = paths.map((p) => {
-    const compareLeaf = p.startsWith('/compare/') && p !== '/compare/';
+    const compareLeaf = (p.startsWith('/compare/') && p !== '/compare/')
+      || (p.startsWith('/alternatives/') && p !== '/alternatives/');
     const h = HINTS[p] ?? (compareLeaf
       ? { changefreq: 'monthly', priority: '0.7' }
       : { changefreq: 'monthly', priority: '0.5' });

@@ -3,11 +3,12 @@
 // for the /compare/<slug> set. Prose layout, token-only.
 import Prose from '../../layouts/Prose.astro';
 import { competitors, COMPARE_UPDATED } from '../../data/compare';
+import { altLists } from '../../data/alternatives';
 ---
 
 <Prose
-  title="Compare tela — open-source, self-hosted, AI-native team wiki"
-  description="How tela compares to Notion, Confluence, Outline, GitBook, Docmost, Docusaurus, MkDocs, Backstage TechDocs, Mintlify and more — honestly, including what each still does better."
+  title="Compare tela with Notion, Confluence, GitBook and more"
+  description="How tela, an open-source self-hosted team wiki, compares to Notion, Confluence, Outline, GitBook, Obsidian, Docmost, Docusaurus, Mintlify and more, including what each does better."
   kicker="Compare"
   heading="Compare tela with the alternatives"
   updated={COMPARE_UPDATED}
@@ -50,6 +51,17 @@ import { competitors, COMPARE_UPDATED } from '../../data/compare';
         <a href={`/compare/${c.slug}/`}>tela vs {c.name}</a>
         <span class="desc">{c.heading}</span>
       </li>
+    ))}
+  </ul>
+
+  <h2>Lists of alternatives</h2>
+  <p>
+    Weighing more than two tools? Each list covers the real options for replacing one
+    of them, open-source and self-hosted first:
+  </p>
+  <ul>
+    {altLists.map((l) => (
+      <li><a href={`/alternatives/${l.slug}/`}>{l.heading}</a></li>
     ))}
   </ul>
 

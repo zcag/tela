@@ -8,6 +8,8 @@ tela is an open-source, **agent-native** team wiki. Its headline feature, **Atla
 - [Home](https://telawiki.com/): Atlas (the wiki documents itself), semantic retrieval + ask-your-docs with citations, the MCP connector for Claude & ChatGPT, the block editor on canonical markdown, an honest comparison vs Notion/Confluence/Obsidian, security, and pricing.
 - [Live instance](https://telawiki.com/login): the running app.
 - [MCP server docs](https://telawiki.com/mcp): the endpoint, OAuth sign-in, and the full 39-tool catalog.
+- [Compare](https://telawiki.com/compare/): tela next to one tool at a time (Notion, Confluence, Outline, GitBook, Obsidian, Wiki.js and more), including what each does better.
+- [Alternatives](https://telawiki.com/alternatives/): lists of alternatives to GitBook, Confluence, Notion, Coda, Outline, BookStack, Docusaurus and AFFiNE, open-source and self-hosted options first.
 
 ## Code & packages
 - [GitHub repository](https://github.com/zcag/tela): open source — Go backend (PostgreSQL), React/Milkdown frontend, and the MCP server.

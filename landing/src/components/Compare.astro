@@ -12,7 +12,7 @@ const rows = [
   { n: 'Obsidian', slug: 'obsidian', edge: 'Made for teams: live co-editing, roles, SSO, and a connector for Claude and ChatGPT.', better: 'Local-first, single-user, with a huge plugin library. For notes on your own, it is hard to beat.' },
   { n: 'Wikis with a built-in AI', edge: 'Generates the docs and checks their coverage, and works with the assistant you already use instead of its own chat box.', better: 'One vendor, one bill, nothing to set up.' },
   { n: 'GitBook', slug: 'gitbook', edge: 'Keeps docs up to date from your repo on its own, works with Claude, and is open source (AGPL).', better: 'Public product docs, with versioning for open-source libraries.' },
-  { n: 'Outline', slug: 'outline', edge: 'Generates docs from your repo or Jira, answers questions with citations, and works with Claude and ChatGPT.', better: 'A mature self-hosted wiki with a big community. If you don’t want AI features, Outline is excellent.' },
+  { n: 'Outline', slug: 'outline', edge: 'Generates docs from your repo or Jira, answers questions with citations, and works with Claude and ChatGPT.', better: 'A mature self-hosted wiki with a big community. If you don’t need docs written from your code, Outline is excellent.' },
 ];
 ---
 <section id="compare" class="section">
@@ -48,6 +48,10 @@ const rows = [
     </table>
   </div>
 
+  <p class="cmp-all reveal-up">
+    <a href="/compare/" data-umami-event="compare-all" data-umami-event-label="compare">All comparisons →</a>
+    <a href="/alternatives/" data-umami-event="compare-all" data-umami-event-label="alternatives">Lists of alternatives →</a>
+  </p>
 </section>
 
 <style>
@@ -114,6 +118,17 @@ const rows = [
     margin-right: 0.35rem;
   }
   .cmp-better { color: var(--fg-faint); width: 37%; }
+
+  .cmp-all {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    margin-top: 1.25rem;
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+  }
+  .cmp-all a { color: var(--brand); text-decoration: none; }
+  .cmp-all a:hover { color: var(--brand-strong); text-decoration: underline; }
 
   /* ── Mobile: stack each row into a labelled block ─────────────────────── */
   @media (max-width: 720px) {
