@@ -1,9 +1,6 @@
 package api
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/base64"
 	"fmt"
 	"testing"
 	"time"
@@ -46,10 +43,7 @@ func TestPrintToken(t *testing.T) {
 	t.Run("expired rejected", func(t *testing.T) {
 		// Hand-craft a correctly-signed but past-expiry token.
 		payload := fmt.Sprintf("%d.%d", 99, time.Now().Add(-time.Minute).Unix())
-		mac := hmac.New(sha256.New, s.printTokenKey())
-		mac.Write([]byte(payload))
-		expired := base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." +
-			base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+		expired := signToken(s.tokenKey("tela-pdf-export-v1"), []byte(payload))
 		if _, ok := s.verifyPrintToken(expired); ok {
 			t.Fatal("expired token accepted")
 		}

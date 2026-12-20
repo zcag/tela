@@ -2,11 +2,8 @@ package api
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -43,36 +40,16 @@ type uploadToken struct {
 	E int64  `json:"e"` // expiry (unix seconds)
 }
 
-func (s *Server) uploadTokenKey() []byte {
-	h := hmac.New(sha256.New, s.shareSecret)
-	h.Write([]byte("tela-attachment-upload-v1"))
-	return h.Sum(nil)
-}
+const uploadTokenPurpose = "tela-attachment-upload-v1"
 
 func (s *Server) mintUploadToken(t uploadToken) string {
 	payload, _ := json.Marshal(t)
-	mac := hmac.New(sha256.New, s.uploadTokenKey())
-	mac.Write(payload)
-	return base64.RawURLEncoding.EncodeToString(payload) + "." +
-		base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return signToken(s.tokenKey(uploadTokenPurpose), payload)
 }
 
 func (s *Server) verifyUploadToken(tok string) (uploadToken, bool) {
-	parts := strings.SplitN(tok, ".", 2)
-	if len(parts) != 2 {
-		return uploadToken{}, false
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
-	if err != nil {
-		return uploadToken{}, false
-	}
-	sig, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return uploadToken{}, false
-	}
-	mac := hmac.New(sha256.New, s.uploadTokenKey())
-	mac.Write(payload)
-	if !hmac.Equal(sig, mac.Sum(nil)) {
+	payload, ok := openToken(s.tokenKey(uploadTokenPurpose), tok)
+	if !ok {
 		return uploadToken{}, false
 	}
 	var t uploadToken

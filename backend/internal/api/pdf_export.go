@@ -3,10 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"html"
@@ -62,36 +59,14 @@ func pdfRenderBaseURL() string {
 // privilege: grants read of one page's title+body for ~5 minutes, nothing else.
 // Stateless → no table, no migration.
 
-func (s *Server) printTokenKey() []byte {
-	h := hmac.New(sha256.New, s.shareSecret)
-	h.Write([]byte("tela-pdf-export-v1"))
-	return h.Sum(nil)
-}
-
 func (s *Server) mintPrintToken(pageID int64) string {
 	payload := fmt.Sprintf("%d.%d", pageID, time.Now().Add(printTokenTTL).Unix())
-	mac := hmac.New(sha256.New, s.printTokenKey())
-	mac.Write([]byte(payload))
-	return base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." +
-		base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return signToken(s.tokenKey("tela-pdf-export-v1"), []byte(payload))
 }
 
 func (s *Server) verifyPrintToken(tok string) (int64, bool) {
-	parts := strings.SplitN(tok, ".", 2)
-	if len(parts) != 2 {
-		return 0, false
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
-	if err != nil {
-		return 0, false
-	}
-	sig, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return 0, false
-	}
-	mac := hmac.New(sha256.New, s.printTokenKey())
-	mac.Write(payload)
-	if !hmac.Equal(sig, mac.Sum(nil)) {
+	payload, ok := openToken(s.tokenKey("tela-pdf-export-v1"), tok)
+	if !ok {
 		return 0, false
 	}
 	var pageID, exp int64

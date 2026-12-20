@@ -1,9 +1,6 @@
 package api
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -32,38 +29,18 @@ import (
 
 const adminDomainLoginTTL = 60 * time.Second
 
-func (s *Server) adminDomainLoginKey() []byte {
-	h := hmac.New(sha256.New, s.shareSecret)
-	h.Write([]byte("tela-admin-domain-login-v1"))
-	return h.Sum(nil)
-}
+const adminDomainLoginPurpose = "tela-admin-domain-login-v1"
 
 // mintAdminDomainLoginToken signs "uid.oid.exp.host". host is last so its dots
 // don't confuse the field split.
 func (s *Server) mintAdminDomainLoginToken(userID, orgID int64, host string) string {
 	payload := fmt.Sprintf("%d.%d.%d.%s", userID, orgID, time.Now().Add(adminDomainLoginTTL).Unix(), host)
-	mac := hmac.New(sha256.New, s.adminDomainLoginKey())
-	mac.Write([]byte(payload))
-	return base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." +
-		base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return signToken(s.tokenKey(adminDomainLoginPurpose), []byte(payload))
 }
 
 func (s *Server) verifyAdminDomainLoginToken(tok string) (userID, orgID int64, host string, ok bool) {
-	parts := strings.SplitN(tok, ".", 2)
-	if len(parts) != 2 {
-		return 0, 0, "", false
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
-	if err != nil {
-		return 0, 0, "", false
-	}
-	sig, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return 0, 0, "", false
-	}
-	mac := hmac.New(sha256.New, s.adminDomainLoginKey())
-	mac.Write(payload)
-	if !hmac.Equal(sig, mac.Sum(nil)) {
+	payload, ok := openToken(s.tokenKey(adminDomainLoginPurpose), tok)
+	if !ok {
 		return 0, 0, "", false
 	}
 	f := strings.SplitN(string(payload), ".", 4)
