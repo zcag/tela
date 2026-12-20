@@ -12,7 +12,8 @@ parse+theme-injection core:
 
 - **Present** = the **live interactive Slidev SPA** (`slidev build` → pure Vite,
   no Chromium): the real app — presenter mode, slide overview, drawing, clicks.
-  Served page-scoped + membership-gated, opened in a new tab.
+  Served behind a page-scoped token in an opaque-origin sandbox, opened in a new tab
+  (see "The live SPA" below: deck markdown is code).
 - **Export / agent-preview / thumbnails** = **static frames** (`slidev export` →
   headless Chromium): PNG / PDF / PPTX.
 
@@ -43,7 +44,7 @@ parse+theme-injection core:
 Page-scoped, **membership-gated** (`requirePageRead`): not in `IsPublicPath`.
 
 ```
-GET  /api/pages/{id}/deck/spa/{path...}   live SPA (Present) — proxies sidecar /spa
+GET  /api/pages/{id}/deck/spa/{path...}   Present: mints a token, 302 to /api/deck/present/{token}/
 GET  /api/pages/{id}/deck/outline         structure only (editor outline) — /parse
 POST /api/pages/{id}/deck/parse           parse a draft (editor outline)
 POST /api/pages/{id}/deck/lint            validate a draft (editor advisory)
@@ -86,14 +87,15 @@ or visibility-gated, self-authenticating:
 GET  /api/deck/d/{renderId}/{file}                         a rendered PNG/PDF/PPTX (immutable)
 GET  /api/deck/themes                                      tahta variant catalog (FE picker)
 GET  /api/pages/{id}/deck/cover                            first-slide cover (gated; 302 → asset)
-GET  /api/public/spaces/{id}/pages/{pid}/deck/spa/{path…}  live Present for a PUBLIC space's deck
+GET  /api/public/spaces/{id}/pages/{pid}/deck/spa/{path…}  Present (302 to a token URL) for a PUBLIC space's deck
+GET  /api/deck/present/{token}/{path…}                    the live SPA, sandboxed (token-authed, public path)
 GET  /api/public/spaces/{id}/pages/{pid}/deck/cover        first-slide cover for a public deck
 ```
 
 The public deck routes self-authenticate via `publicSpacePage` (space
 `visibility='public'` + page∈space + `deck`), GET-only — same posture as the rest
-of `/api/public/`. `streamDeckSPA` is shared by the gated and public Present paths
-(only the gate + the `--base` differ).
+of `/api/public/`. Both Present routes only mint a token (U = the viewer, 0 for
+public) and redirect; `ServeDeckPresent` serves the SPA.
 
 A page becomes a deck via **⋯ menu → Convert to slide deck** (sets `props.deck =
 true`), or the API/MCP setting `deck: true`.
@@ -133,27 +135,49 @@ lives in `pages.body`" invariant. A deck's leading `---…---` is Slidev headmat
 the first slide, NOT page properties, so `createPageCore`/`applyUpdateTx` keep deck
 bodies byte-for-byte (`isDeckBag`/`pageIsDeckTx`). Stripping it blanks the cover slide.
 
-## The live SPA (Present) — and its load-bearing gotcha
+## The live SPA (Present): deck markdown is code
 
-`buildSPA` runs `slidev build --base /api/pages/<id>/deck/spa/ --out <cache>` (pure
-Vite, no Chromium), then `serveSPA` streams files. History routing; non-asset
-client routes (slide N, `presenter/N`) fall back to `index.html`. The browser hits
-`/api/pages/{id}/deck/spa/...` → backend `requirePageRead` → proxies the sidecar's
-`/spa` (same session cookie carries RBAC; Present opens in a new tab same-origin).
+Slidev compiles every slide as a Vue SFC, so a deck body can run script in
+whoever opens it: `<script setup>`, `onerror=` on raw HTML, `v-html`, and more.
+Sanitizing that is a losing game. Present therefore never runs on tela's origin
+with the viewer's session (`deck_present.go`):
 
-> **GOTCHA — Slidev nav doubles a non-root `--base`.** `getSlidePath()` prepends
-> `import.meta.env.BASE_URL` to the path it `router.push()`es, but vue-router's
-> history layer **also** prepends base on push. Under our sub-path `--base`,
-> programmatic nav (next/prev/goto/presenter) produces a *doubled* base
-> (`/api/pages/288/deck/spa/api/pages/288/deck/spa/2`) that matches no route →
-> Slidev's NotFound → the "404 on slide 2" bug. `<RouterLink>` is unaffected (it
-> pushes base-relative paths). **Fix:** the sidecar writes a Slidev `setup/main.mjs`
-> into the build root (auto-discovered, runs with `{app, router}`) that installs a
-> `router.beforeEach` guard stripping the duplicated base prefix; no-ops at root
-> base. This affects *both* history and hash routing, so it's the only clean fix
-> short of hosting at root. See `SPA_NAV_FIX` in `server.mjs`.
+- `/api/pages/{id}/deck/spa/` (membership-gated) and the public route mint an HMAC
+  token (page, viewer, 12 h expiry) and 302 to `/api/deck/present/{token}/`. A
+  trailing history-mode route (`.../spa/3`, `.../spa/presenter/2`) becomes `#/3`.
+- `/api/deck/present/` authorizes by the token alone (no cookie needed) and
+  re-checks the viewer's access per request, so revoking membership or
+  unpublishing the space cuts an issued token off at once.
+- Every response carries `Content-Security-Policy: sandbox ...` **without
+  allow-same-origin**: the document gets an opaque `null` origin. A same-origin
+  fetch from deck script goes out with no cookie, a JSON POST dies at its CORS
+  preflight, and tela's storage is unreachable. Module scripts from an opaque origin
+  are CORS requests, hence `Access-Control-Allow-Origin: *` (the token is the only
+  secret). `Referrer-Policy: no-referrer` keeps the token out of Referer headers
+  sent to images a deck embeds.
 
-Cross-device presenter↔audience sync is **out of scope** by design — Slidev static
+To serve under a token path without a rebuild per token, `buildSPA` builds
+path-independent: `slidev build --base ./ --router-mode hash`, keyed on the deck
+alone (one build serves member and public Present). Two things make that work:
+
+> **STORAGE_SHIM.** Slidev reads `localStorage` at boot; in an opaque origin the
+> getter throws and the app dies blank. The sidecar injects an in-memory
+> `localStorage`/`sessionStorage` at the top of `<head>` (build into `<dir>.tmp`,
+> patch, rename, so no request sees an unpatched index).
+>
+> **SPA_NAV_FIX.** `getSlidePath()` returns `BASE_URL + path`. With base `./` that
+> is `./presenter/2`, which vue-router resolves against the current route
+> (`/presenter/presenter/2`, NotFound); under the old absolute sub-path base it
+> doubled the base instead. The sidecar's `setup/main.mjs` wraps
+> `router.push/replace/resolve` to strip `BASE_URL` before resolution (Slidev
+> pushes `{ path, query }` objects, so both shapes are handled). No-op at root base
+> (Chromium export builds).
+
+Known cost of the sandbox: a presenter window no longer drives a separate audience
+window. Slidev syncs them over BroadcastChannel, and two opaque origins never share
+one. Presenter mode itself (notes, next slide, timer) works.
+
+Cross-device presenter↔audience sync is **out of scope** by design: Slidev static
 builds only sync same-device (BroadcastChannel/localStorage); cross-device needs a
 dev server + `--remote`, which we don't run.
 

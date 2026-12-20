@@ -11,7 +11,7 @@
 //   GET  /themes                      -> [{ name, label, scheme, description }]  (tahta variants)
 //   GET  /authoring                   -> { guide, variants, themeVersion }  (tahta's AGENTS.md verbatim, for the MCP deck guide)
 //   POST /lint                        body: markdown -> { ok, errors, warnings, issues:[{slide,level,field?,message}] }  (tahta validator)
-//   POST /spa?base&file&variant…      body: markdown -> one file of the built interactive SPA (build-if-needed, cached)
+//   POST /spa?file&variant…           body: markdown -> one file of the built interactive SPA (build-if-needed, cached)
 //   POST /parse                       body: markdown -> { count, slides:[{no,title,layout,note}], features, errors }
 //   POST /render?variant&accent&lang  body: markdown -> { id, count, slides:[url], variant }
 //   POST /cover?variant&accent&lang   body: markdown -> { url, count }  (first slide only — cover/OG)
@@ -33,7 +33,7 @@
 
 import http from 'node:http'
 import { createHash } from 'node:crypto'
-import { writeFile, mkdir, readdir, rm } from 'node:fs/promises'
+import { writeFile, readFile, mkdir, readdir, rm, rename } from 'node:fs/promises'
 import { existsSync, createReadStream, statSync, readFileSync } from 'node:fs'
 import { join, extname, dirname, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -63,7 +63,9 @@ const MAX_CONCURRENCY = Number(process.env.DECK_CONCURRENCY || 2)
 // r6: history-mode SPA + index.html fallback (hash mode broke routes under the base).
 // r7: inject a router guard that undoes Slidev's base double-prepend on programmatic
 //     nav (the "404 on slide 2" bug under a sub-path --base). See SPA_NAV_FIX below.
-const RENDER_VERSION = 'r7'
+// r8: path-independent SPA (relative base + hash router) so tela can serve it under
+//     a per-viewer token path in an opaque-origin sandbox; storage shim in index.html.
+const RENDER_VERSION = 'r8'
 
 // The look lives entirely in the theme package — tela owns no layouts/styles.
 // Variant catalog + the themeConfig keys come from the theme's own manifests.
@@ -116,24 +118,24 @@ await mkdir(WORK, { recursive: true })
 // with the app context ({ app, router }). The build root is WORK (the dir holding the
 // entry markdown), so one shared setup file applies to every deck build.
 //
-// SPA_NAV_FIX: we serve each deck's SPA under a sub-path (`--base /api/pages/<id>/
-// deck/spa/`). Slidev's getSlidePath() prepends import.meta.env.BASE_URL to the path
-// it pushes, but vue-router's history ALSO prepends base on push — so programmatic
-// navigation (next/prev/goto/presenter) doubles the base and lands on NotFound (the
-// "404 on slide 2" bug). <RouterLink> is unaffected (it pushes base-relative paths).
-// This guard strips the duplicated base prefix so the router matches the real route.
-// No-ops at root base (BASE_URL === '/'), e.g. Chromium export builds.
+// SPA_NAV_FIX: the Present SPA is built with a relative base (`--base ./`) and a hash
+// router, so one build works under any URL (tela serves it under a per-viewer token
+// path). Slidev's getSlidePath() returns BASE_URL + path, i.e. "./presenter/2", which
+// vue-router resolves against the current route ("/presenter/presenter/2", a 404).
+// Under an absolute sub-path base the same prefix doubled the base instead. Either
+// way the fix is to strip BASE_URL from what is pushed, before the router resolves
+// it. No-ops at root base (BASE_URL === '/'), e.g. Chromium export builds.
 await mkdir(join(WORK, 'setup'), { recursive: true })
-await writeFile(join(WORK, 'setup', 'main.mjs'), `// Injected by the tela deck sidecar — not part of any deck. See SPA_NAV_FIX in server.mjs.
+await writeFile(join(WORK, 'setup', 'main.mjs'), `// Injected by the tela deck sidecar, not part of any deck. See SPA_NAV_FIX in server.mjs.
 export default function ({ router }) {
   const base = import.meta.env.BASE_URL
   if (!base || base === '/') return
-  router.beforeEach((to) => {
-    if (to.path.startsWith(base) && to.path.length > base.length) {
-      const rel = '/' + to.path.slice(base.length)
-      if (rel !== to.path) return { path: rel, query: to.query, hash: to.hash }
-    }
-  })
+  const rel = (p) => (typeof p === 'string' && p.startsWith(base) ? '/' + p.slice(base.length) : p)
+  const strip = (to) => (to && typeof to === 'object' && 'path' in to ? { ...to, path: rel(to.path) } : rel(to))
+  for (const m of ['push', 'replace', 'resolve']) {
+    const orig = router[m].bind(router)
+    router[m] = (to, ...rest) => orig(strip(to), ...rest)
+  }
 }
 `)
 
@@ -445,17 +447,21 @@ function serveStatic(res, id, name) {
 }
 
 // ── interactive SPA (live present) ───────────────────────────────────────────
-// `slidev build` (pure Vite, no Chromium) → a self-contained static SPA with the
-// real Slidev presenter/overview/drawing. `base` is the browser-facing path the
-// backend serves it under (so asset URLs resolve); it's folded into the cache key
-// because it's baked into the build output. tela gates access at its own layer.
+// `slidev build` (pure Vite, no Chromium) builds a self-contained static SPA with
+// the real Slidev presenter/overview/drawing. The build is path-independent
+// (relative base + hash router), so it is keyed on the deck alone. tela gates access
+// at its own layer and serves it in an opaque-origin sandbox (CSP sandbox without
+// allow-same-origin), where reading localStorage/sessionStorage throws and Slidev
+// would die at boot: STORAGE_SHIM gives it in-memory ones first.
 
-const spaBuildId = (md, cfg, base) => hash(`${CACHE_EPOCH}|${cfgKey(cfg)}|${base}|${md}`)
+const STORAGE_SHIM = `<script>(function(){function mem(){var d=new Map();return{get length(){return d.size},key:function(i){var k=Array.from(d.keys())[i];return k===undefined?null:k},getItem:function(k){k=String(k);return d.has(k)?d.get(k):null},setItem:function(k,v){d.set(String(k),String(v))},removeItem:function(k){d.delete(String(k))},clear:function(){d.clear()}}}["localStorage","sessionStorage"].forEach(function(n){try{window[n]}catch(e){Object.defineProperty(window,n,{value:mem(),configurable:true})}})})()</script>`
+
+const spaBuildId = (md, cfg) => hash(`${CACHE_EPOCH}|${cfgKey(cfg)}|${md}`)
 const spaDir = (id) => join(SPA, id)
 const inflightBuilds = new Map() // buildId -> Promise (dedupe the browser's parallel asset fetches)
 
-async function buildSPA(md, cfg, base) {
-  const id = spaBuildId(md, cfg, base)
+async function buildSPA(md, cfg) {
+  const id = spaBuildId(md, cfg)
   const dir = spaDir(id)
   if (existsSync(join(dir, 'index.html'))) return id
   if (inflightBuilds.has(id)) return inflightBuilds.get(id).then(() => id)
@@ -464,8 +470,13 @@ async function buildSPA(md, cfg, base) {
     await writeFile(entry, withTheme(await parseDeck(md), cfg))
     const release = await acquire()
     try {
-      await mkdir(dir, { recursive: true })
-      await exec(SLIDEV, ['build', entry, '--base', base, '--out', dir], { cwd: ROOT, timeout: 300_000, maxBuffer: 1 << 24 })
+      const tmp = `${dir}.tmp`
+      await rm(tmp, { recursive: true, force: true })
+      await exec(SLIDEV, ['build', entry, '--base', './', '--router-mode', 'hash', '--out', tmp], { cwd: ROOT, timeout: 300_000, maxBuffer: 1 << 24 })
+      const index = join(tmp, 'index.html')
+      await writeFile(index, (await readFile(index, 'utf8')).replace(/<head[^>]*>/i, (h) => h + STORAGE_SHIM))
+      await rm(dir, { recursive: true, force: true })
+      await rename(tmp, dir)
     } finally {
       release()
     }
@@ -619,14 +630,12 @@ const server = http.createServer(async (req, res) => {
       createReadStream(file).pipe(res)
     } else if (req.method === 'POST' && path === '/spa') {
       // Build-if-needed + serve one file of the interactive SPA. tela's backend
-      // proxies each browser asset GET here (with the deck body + the base it
-      // serves under + the file). build is cached + in-flight-locked, so the
+      // proxies each browser asset GET here (with the deck body + the file).
+      // build is cached + in-flight-locked, so the
       // browser's parallel asset fetches don't double-build.
-      const base = url.searchParams.get('base') || ''
       const name = url.searchParams.get('file') || 'index.html'
-      if (!/^\/[\w./-]*\/$/.test(base)) return void res.writeHead(400).end('base must begin and end with /')
       const md = await readBody(req)
-      const id = await buildSPA(md, cfg, base)
+      const id = await buildSPA(md, cfg)
       serveSPA(res, id, name)
     } else if (req.method === 'GET' && path.startsWith('/d/')) {
       const [, , id, name] = path.split('/')

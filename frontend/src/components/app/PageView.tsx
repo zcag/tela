@@ -91,7 +91,7 @@ const PageReader = lazy(() =>
   import('./PageReader').then((m) => ({ default: m.PageReader })),
 )
 // A deck Presents as the live Slidev SPA, opened in a new tab (real presenter,
-// overview, drawing). Same-origin → the session cookie carries RBAC.
+// overview, drawing). The route redirects to a sandboxed token URL (deck_present.go).
 const openDeckPresent = (pageId: number) =>
   window.open(`/api/pages/${pageId}/deck/spa/`, '_blank', 'noopener')
 const DeckOverview = lazy(() =>

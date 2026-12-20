@@ -2,13 +2,10 @@ package api
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"sync"
 	"time"
-
-	"github.com/zcag/tela/backend/internal/models"
 )
 
 // deckWarmer pre-builds a deck's interactive SPA after its source changes, so the
@@ -80,24 +77,14 @@ func (w *deckWarmer) run(pageID int64) {
 	if _, err := deckCover(ctx, p.Body, cfg); err != nil {
 		slog.Debug("deck cover warm failed", "page_id", pageID, "err", err)
 	}
-	// The SPA build is keyed on its `base`, so the gated and public Present paths
-	// are SEPARATE builds. Warm the gated one always; warm the public one too when
-	// the space is public (else the first public present pays a cold build).
-	w.warmSPA(ctx, p, cfg, fmt.Sprintf("/api/pages/%d/deck/spa/", p.ID))
-	if sp, err := selectSpaceByID(ctx, w.s.DB, p.SpaceID); err == nil && sp.Visibility == spaceVisibilityPublic {
-		w.warmSPA(ctx, p, cfg, fmt.Sprintf("/api/public/spaces/%d/pages/%d/deck/spa/", p.SpaceID, p.ID))
-	}
-}
-
-// warmSPA builds (and discards) one SPA base so a later Present is instant.
-func (w *deckWarmer) warmSPA(ctx context.Context, p models.Page, cfg deckConfig, base string) {
-	resp, err := deckSPA(ctx, p.Body, cfg, base, "")
+	// One path-independent build serves both the member and the public Present.
+	resp, err := deckSPA(ctx, p.Body, cfg, "")
 	if err != nil {
-		slog.Debug("deck warm failed", "page_id", p.ID, "base", base, "err", err)
+		slog.Debug("deck warm failed", "page_id", p.ID, "err", err)
 		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		slog.Debug("deck warm non-200", "page_id", p.ID, "base", base, "status", resp.StatusCode)
+		slog.Debug("deck warm non-200", "page_id", p.ID, "status", resp.StatusCode)
 	}
 }

@@ -79,10 +79,27 @@ func TestPublicDeck(t *testing.T) {
 		}
 	}
 
-	// Present route: the public-space gate PASSES for the public deck → reaches the
-	// sidecar (unreachable in tests → 502), proving it let the request through.
+	// Present route: the public-space gate PASSES for the public deck and the
+	// sandboxed token URL reaches the sidecar (unreachable in tests, so 502).
 	if r := get(fmt.Sprintf("/api/public/spaces/%d/pages/%d/deck/spa/", pub, pubDeck)); r.StatusCode != http.StatusBadGateway {
 		t.Fatalf("public deck spa: want 502 (gate passed, sidecar down) got %d", r.StatusCode)
+	}
+	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	r0, err := noFollow.Get(ts.URL + fmt.Sprintf("/api/public/spaces/%d/pages/%d/deck/spa/", pub, pubDeck))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r0.Body.Close()
+	present := r0.Header.Get("Location")
+	// Unpublishing the space kills an already-issued public token.
+	if _, err := d.Exec(`UPDATE spaces SET visibility = 'private' WHERE id = $1`, pub); err != nil {
+		t.Fatal(err)
+	}
+	if r := get(present); r.StatusCode != http.StatusForbidden {
+		t.Fatalf("public token after unpublish: want 403 got %d", r.StatusCode)
+	}
+	if _, err := d.Exec(`UPDATE spaces SET visibility = 'public' WHERE id = $1`, pub); err != nil {
+		t.Fatal(err)
 	}
 	// A PRIVATE space's deck via the public route → 404 (never leaks).
 	if r := get(fmt.Sprintf("/api/public/spaces/%d/pages/%d/deck/spa/", priv, privDeck)); r.StatusCode != http.StatusNotFound {

@@ -25,10 +25,12 @@ import (
 // markdown itself, it proxies the sidecar.
 //
 // Present is the live Slidev SPA (real presenter/overview/drawing), built by the
-// sidecar and served page-scoped + membership-gated. PNG/PDF/PPTX stay for export
-// + the MCP preview_deck tool + thumbnails.
+// sidecar and served behind a page-scoped capability token in an opaque-origin
+// sandbox (deck_present.go). PNG/PDF/PPTX stay for export + the MCP preview_deck
+// tool + thumbnails.
 //
-//   GET  /api/pages/{id}/deck/spa/{path...} (gated)  — live interactive SPA (Present)
+//   GET  /api/pages/{id}/deck/spa/{path...} (gated)  : Present, redirects to the token URL
+//   GET  /api/deck/present/{token}/{path...} (token) : the live SPA, sandboxed
 //   GET  /api/pages/{id}/deck/outline       (gated)  — structure, no render
 //   POST /api/pages/{id}/deck/parse         (gated)  — parse a draft (editor outline)
 //   POST /api/pages/{id}/deck/lint          (gated)  — validate a draft (editor advisory)
@@ -141,46 +143,6 @@ func (s *Server) requirePageRead(w http.ResponseWriter, r *http.Request) (models
 	return p, true
 }
 
-// ServePageDeckSPA (GET /api/pages/{id}/deck/spa/{path...}): membership-gated.
-// Serves one file of the deck's live interactive Slidev SPA (real presenter /
-// overview / drawing). The SPA is built lazily + cached in the sidecar; the
-// backend forwards the deck body + the base path it serves under + the requested
-// file, and streams the sidecar's response (content-type + cache-control). Every
-// asset request passes requirePageRead, so a leaked path can't expose another
-// space's deck or its speaker notes.
-func (s *Server) ServePageDeckSPA(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.requirePageRead(w, r)
-	if !ok {
-		return
-	}
-	s.streamDeckSPA(w, r, p, fmt.Sprintf("/api/pages/%d/deck/spa/", p.ID))
-}
-
-// streamDeckSPA fetches one file of the deck's built SPA from the sidecar (built
-// under `base` so asset URLs resolve) and streams it. Shared by the membership-
-// gated and the public (public-space) Present routes — the only difference is the
-// gate the caller applied and the base path the SPA is served under.
-func (s *Server) streamDeckSPA(w http.ResponseWriter, r *http.Request, p models.Page, base string) {
-	file := r.PathValue("path") // "" → the sidecar serves index.html
-	resp, err := deckSPA(r.Context(), p.Body, s.deckThemeConfig(r.Context(), p), base, file)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, "deck_unavailable", "deck service unavailable")
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		writeDeckSPAError(w, resp.StatusCode)
-		return
-	}
-	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
-	if cc := resp.Header.Get("Cache-Control"); cc != "" {
-		w.Header().Set("Cache-Control", cc)
-	}
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, resp.Body)
-}
-
 // writeDeckSPAError turns a non-200 from the sidecar's SPA build into a
 // meaningful client error instead of a bare 404 (which read as "page missing"
 // and hid the real cause — a structurally broken deck that the build choked on).
@@ -196,21 +158,6 @@ func writeDeckSPAError(w http.ResponseWriter, sidecarStatus int) {
 	default:
 		writeError(w, http.StatusBadGateway, "deck_build_failed", "this deck failed to build — it likely has a structural error (run lint_deck to find it)")
 	}
-}
-
-// ServePublicDeckSPA (GET /api/public/spaces/{id}/pages/{page_id}/deck/spa/{path...}):
-// PUBLIC, self-authenticating on space visibility=public (publicSpacePage). Makes a
-// public space's decks presentable to logged-out visitors — "public means public".
-func (s *Server) ServePublicDeckSPA(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.publicSpacePage(w, r)
-	if !ok {
-		return
-	}
-	if !isDeckBag(p.Props) {
-		writeError(w, http.StatusNotFound, "not_found", "not a deck")
-		return
-	}
-	s.streamDeckSPA(w, r, p, fmt.Sprintf("/api/public/spaces/%d/pages/%d/deck/spa/", p.SpaceID, p.ID))
 }
 
 // deckCoverResult mirrors the sidecar /cover response.
@@ -556,12 +503,11 @@ func deckExport(ctx context.Context, body string, cfg deckConfig, format string)
 }
 
 // deckSPA fetches one file of the deck's built interactive SPA from the sidecar
-// (build-if-needed, cached). `base` is the page-scoped path the SPA is served
-// under (baked into the build so asset URLs resolve); `file` is the requested
-// asset ("" → index.html).
-func deckSPA(ctx context.Context, body string, cfg deckConfig, base, file string) (*http.Response, error) {
+// (build-if-needed, cached). The build is path-independent (relative base, hash
+// router), so one build serves every URL it is presented under. `file` is the
+// requested asset ("" means index.html).
+func deckSPA(ctx context.Context, body string, cfg deckConfig, file string) (*http.Response, error) {
 	q := deckQuery(cfg)
-	q.Set("base", base)
 	q.Set("file", file)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, deckBaseURL()+"/spa?"+q.Encode(), strings.NewReader(absolutizeDeckAssets(body)))
 	if err != nil {
