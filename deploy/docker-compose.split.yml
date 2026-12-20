@@ -168,8 +168,10 @@ services:
 
   # Deck render sidecar (deck/) — Slidev markdown → slide images / PDF. Internal
   # only; the backend reaches it at http://deck:3344. SECURITY: it compiles deck
-  # markdown, so treat as untrusted-code execution — a follow-up isolates it on
-  # an egress-locked network (needs self-hosted theme fonts first).
+  # markdown, i.e. untrusted code. Inside the container every Slidev run gets its
+  # own directory as an unprivileged user and export Chromium goes through an
+  # egress guard (deck/isolate.mjs, deck/egress.mjs). An egress-locked network is
+  # still a worthwhile second layer (needs self-hosted theme fonts first).
   deck:
     image: ${TELA_DECK_IMAGE:-127.0.0.1:5000/tela-deck:latest}
     pull_policy: ${TELA_PULL_POLICY:-always}

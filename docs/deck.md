@@ -185,6 +185,49 @@ alone (one build serves member and public Present). Two things make that work:
 Slidev's own sync server (dev server + `--remote`) is not used; the relay above
 covers presenter/audience sync across windows and devices for one viewer.
 
+## Build isolation and export egress: the sidecar side of "deck markdown is code"
+
+A deck also runs code where it is built. Two holes, both confirmed against the
+production image before the fix:
+
+- **Build-time file reads.** `import.meta.glob`, `<<<` snippets, `src:` frontmatter
+  and template asset URLs read files while Slidev builds. With every build in one
+  shared `work/` dir as root, a deck could bundle other decks' sources and every
+  cached SPA (`/data/spa/*/assets/md-*.js`) into its own output.
+- **Export SSRF.** `slidev export` renders the deck in headless Chromium inside the
+  container, so an `<iframe>` showed internal services (the backend, other
+  sidecars, cloud metadata, the sidecar's own API) in the screenshot, and cover
+  images are public.
+
+`isolate.mjs` gives every Slidev run (build, export, cover) a fresh directory
+`work/<random>` holding only `slides.md`, `setup/main.mjs` and a `vite.config.mjs`
+that points Vite's dependency cache into the run directory. It runs Slidev as
+`DECK_BUILD_USER` (uid 10001 in the image) with a minimal env. `work/` is `0711`
+(traversable, not listable) and `spa/` and `d/` are root-only `0700`, so a run can
+read the app and its own directory and nothing else. The sidecar moves the outputs
+into the cache itself and deletes the run directory. The privilege drop needs root;
+in local dev the server logs that it runs builds as itself.
+
+`egress.mjs` is a per-export forward proxy that export Chromium is launched
+through (`--executable-path` points at `bin/chrome-egress.sh`, which adds
+`--proxy-server`, `--proxy-bypass-list=<-loopback>` and disables non-proxied WebRTC
+UDP). It allows public addresses (remote images and fonts keep working), refuses
+private, loopback, link-local, CGNAT, multicast and reserved ranges on every
+resolved address, and dials only the vetted addresses (no DNS rebinding). Loopback
+is allowed only on the first loopback port asked for, which is the export's own
+Vite dev server (Slidev navigates there before deck code runs), so a deck cannot
+reach the sidecar API or a concurrent export's dev server. Refusals are logged as
+`deck egress: refused <host>`. Tests: `node --test deck/egress.test.mjs`.
+
+> **GOTCHA: no `::ffff:0:0/96` rule.** Node's `BlockList` checks IPv4-mapped IPv6
+> addresses against the IPv4 rules already, and that subnet matches every IPv4
+> address, which blocked the whole IPv4 internet. The test asserts a public host
+> is never refused for exactly this reason.
+
+Residual: a Chromium renderer exploit runs as the build user and can open sockets
+directly, bypassing the proxy. An egress-locked network for the sidecar is the
+second layer for that (see the compose files).
+
 ## Caching & invalidation
 
 Everything is content-addressed and recomputable.

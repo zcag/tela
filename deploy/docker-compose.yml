@@ -179,9 +179,11 @@ services:
 
   # Deck render sidecar — Slidev markdown → per-slide PNGs (Present) + PDF/PPTX
   # (export). Internal only; the backend POSTs to it at http://deck:3344.
-  # SECURITY: it compiles deck markdown (Vue/Vite), so treat as untrusted-code
-  # execution — a follow-up isolates it on its own egress-locked network (needs
-  # self-hosted theme fonts first). For now it shares the compose network.
+  # SECURITY: it compiles deck markdown (Vue/Vite), i.e. untrusted code. Inside
+  # the container every Slidev run gets its own directory as an unprivileged user
+  # and export Chromium goes through an egress guard (deck/isolate.mjs,
+  # deck/egress.mjs). An egress-locked network is still a worthwhile second layer
+  # (needs self-hosted theme fonts first). For now it shares the compose network.
   deck:
     build:
       context: ../deck

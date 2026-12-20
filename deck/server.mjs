@@ -26,7 +26,9 @@
 // Hardening: cache key folds in RENDER_VERSION + theme version + visual config +
 // the markdown (so a pipeline/theme/variant/source change busts stale renders —
 // see CACHE_EPOCH); renders are bounded by a small concurrency gate + a
-// per-render timeout (Chromium is heavy). Cached by content hash. Runs as a
+// per-render timeout (Chromium is heavy). Cached by content hash. Every Slidev
+// run is isolated (isolate.mjs: own dir, unprivileged user) and export Chromium is
+// egress-guarded (egress.mjs), because a deck is code. Runs as a
 // compose sidecar (the gotenberg pattern); tela proxies it. The container is
 // treated as untrusted-code execution (Slidev compiles deck markdown) — isolate
 // it at the network/Compose level.
@@ -38,15 +40,13 @@ import { existsSync, createReadStream, statSync, readFileSync } from 'node:fs'
 import { join, extname, dirname, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { parse, stringify, prettifySlide, detectFeatures } from '@slidev/parser/core'
 import { parse as parseSheet, projectProse, projectValuesModel, applyOp, applyOps } from '@defterjs/core'
 import { createEngine } from '@defterjs/formula'
 import { lint as tahtaLint } from 'slidev-theme-tahta/lint.mjs'
 import { treat as tahtaTreat } from 'slidev-theme-tahta/imagine.mjs'
+import { createIsolation, moveInto } from './isolate.mjs'
 
-const exec = promisify(execFile)
 const require = createRequire(import.meta.url)
 const ROOT = dirname(fileURLToPath(import.meta.url))
 const CACHE = process.env.DECK_CACHE || join(ROOT, 'cache')
@@ -113,11 +113,10 @@ const AUTHORING = (() => {
 })()
 
 const SPA = join(CACHE, 'spa') // built interactive SPAs, one dir per buildId
-await mkdir(WORK, { recursive: true })
 
 // Slidev auto-loads `<root>/setup/main.{ts,js,mts,mjs}` and runs its default export
-// with the app context ({ app, router }). The build root is WORK (the dir holding the
-// entry markdown), so one shared setup file applies to every deck build.
+// with the app context ({ app, router }). The build root is the run directory (see
+// isolate.mjs), which gets a copy of SETUP_MAIN next to the deck.
 //
 // SPA_NAV_FIX: the Present SPA is built with a relative base (`--base ./`) and a hash
 // router, so one build works under any URL (tela serves it under a per-viewer token
@@ -132,8 +131,7 @@ await mkdir(WORK, { recursive: true })
 // When served under /api/deck/present/{token}/, register a Slidev sync method that
 // relays state through tela (/api/deck/sync/{token}: SSE in, text/plain POST out,
 // neither needs a CORS preflight). Writes are coalesced per channel, latest wins.
-await mkdir(join(WORK, 'setup'), { recursive: true })
-await writeFile(join(WORK, 'setup', 'main.mjs'), `// Injected by the tela deck sidecar, not part of any deck. See SPA_NAV_FIX and PRESENT_SYNC in server.mjs.
+const SETUP_MAIN = `// Injected by the tela deck sidecar, not part of any deck. See SPA_NAV_FIX and PRESENT_SYNC in server.mjs.
 import { addSyncMethod } from '@slidev/client'
 
 function telaSync(url) {
@@ -178,7 +176,7 @@ export default function ({ router }) {
     router[m] = (to, ...rest) => orig(strip(to), ...rest)
   }
 }
-`)
+`
 
 const MIME = { '.png': 'image/png', '.pdf': 'application/pdf', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }
 const EXPORT_MIME = { pdf: MIME['.pdf'], pptx: MIME['.pptx'] }
@@ -205,6 +203,9 @@ const RENDER = join(CACHE, 'd') // rendered frames/exports, one dir per deckId
 const deckDir = (id) => join(RENDER, id)
 const pickVariant = (v) => (v && VARIANTS.has(v) ? v : DEFAULT_VARIANT)
 
+const isolation = createIsolation({ root: ROOT, cache: CACHE, slidev: SLIDEV, setupMain: SETUP_MAIN })
+await isolation.prepare([SPA, RENDER])
+
 // ── cache GC ─────────────────────────────────────────────────────────────────
 // Built SPAs (CACHE/spa) and rendered frames (CACHE/d) are content-addressed and
 // never overwritten, so every deck edit OR theme bump orphans a dir; build-entry
@@ -213,6 +214,7 @@ const pickVariant = (v) => (v && VARIANTS.has(v) ? v : DEFAULT_VARIANT)
 // an evicted deck simply rebuilds on its next request (everything is recomputable).
 const CACHE_MAX_MB = Number(process.env.DECK_CACHE_MAX_MB || 512)
 const GC_INTERVAL_MS = Number(process.env.DECK_GC_INTERVAL_MS || 30 * 60_000)
+const GC_WORK_AGE_MS = 15 * 60_000 // longer than the slowest build (300s) or export (240s)
 const GC_MIN_AGE_MS = 5 * 60_000 // never reap a dir/entry younger than this (in-flight/just-built)
 
 const lastUsed = new Map() // dir id -> ms of last serve (LRU signal; falls back to mtime)
@@ -236,13 +238,12 @@ async function gcSweep() {
   gcRunning = true
   try {
     const now = Date.now()
-    // 1) Reap stale build-entry markdown in WORK (one per build, never reused).
-    //    Skip the setup/ dir (the shared router-guard) — only loose *.md files.
+    // 1) Reap run directories (and pre-isolation entry files) a crash left in
+    //    WORK. Older than any build or export can run, so never one in flight.
     try {
       for (const name of await readdir(WORK)) {
-        if (!name.endsWith('.md')) continue
         const p = join(WORK, name)
-        try { if (now - statSync(p).mtimeMs > GC_MIN_AGE_MS) await rm(p, { force: true }) } catch {}
+        try { if (now - statSync(p).mtimeMs > GC_WORK_AGE_MS) await rm(p, { recursive: true, force: true }) } catch {}
       }
     } catch {}
     // 2) Cap total (spa + d) size, evicting least-recently-served dirs first.
@@ -393,16 +394,14 @@ function acquire() {
   })
 }
 
-async function slidevExport(md, cfg, format, outPath) {
-  const entry = join(WORK, `${hash(cfgKey(cfg) + format + md)}.md`)
-  await writeFile(entry, withTheme(await parseDeck(md), cfg))
+// slidevExport runs `slidev export` on the themed deck in an isolated run directory
+// with egress guarded (isolate.mjs, egress.mjs). args(dir) gives the format/output
+// flags; outputs land under dir, which the caller moves out before cleanup().
+async function slidevExport(md, cfg, args, timeout) {
+  const deck = withTheme(await parseDeck(md), cfg)
   const release = await acquire()
   try {
-    // --with-clicks: one frame per click-step, so v-click/v-clicks/v-motion/
-    // Magic Move build-ups survive instead of collapsing to the final state.
-    await exec(SLIDEV, ['export', entry, '--format', format, '--output', outPath, '--with-clicks', '--timeout', '60000'], {
-      cwd: ROOT, timeout: 240_000, maxBuffer: 1 << 24,
-    })
+    return await isolation.run((dir) => ['export', join(dir, 'slides.md'), ...args(dir), '--timeout', '60000'], { md: deck, timeout, egress: true })
   } finally {
     release()
   }
@@ -424,8 +423,14 @@ async function renderImages(md, cfg) {
   const id = deckId(md, cfg)
   const dir = deckDir(id)
   if (!(await listFrames(dir)).length) {
-    await mkdir(dir, { recursive: true })
-    await slidevExport(md, cfg, 'png', dir)
+    // --with-clicks: one frame per click-step, so v-click/v-clicks/v-motion/
+    // Magic Move build-ups survive instead of collapsing to the final state.
+    const run = await slidevExport(md, cfg, (d) => ['--format', 'png', '--output', join(d, 'out'), '--with-clicks'], 240_000)
+    try {
+      await moveInto(join(run.dir, 'out'), dir)
+    } finally {
+      await run.cleanup()
+    }
   }
   const pngs = (await listFrames(dir)).sort(frameCmp)
   // Static frames for export + the MCP preview_deck tool (one per click-step).
@@ -446,17 +451,12 @@ async function renderCover(md, cfg) {
   const id = coverId(md, cfg)
   const dir = deckDir(id)
   if (!(await listFrames(dir)).length) {
-    await mkdir(dir, { recursive: true })
-    const entry = join(WORK, `cover-${id}.md`)
-    await writeFile(entry, withTheme(await parseDeck(md), cfg))
-    const release = await acquire()
+    // Slide 1 only (no --with-clicks, so the final state of the cover slide).
+    const run = await slidevExport(md, cfg, (d) => ['--format', 'png', '--output', join(d, 'out'), '--range', '1'], 120_000)
     try {
-      // Slide 1 only (no --with-clicks → final state of the cover slide).
-      await exec(SLIDEV, ['export', entry, '--format', 'png', '--output', dir, '--range', '1', '--timeout', '60000'], {
-        cwd: ROOT, timeout: 120_000, maxBuffer: 1 << 24,
-      })
+      await moveInto(join(run.dir, 'out'), dir)
     } finally {
-      release()
+      await run.cleanup()
     }
   }
   const pngs = (await listFrames(dir)).sort(frameCmp)
@@ -466,8 +466,13 @@ async function renderCover(md, cfg) {
 async function renderFile(md, cfg, format) {
   const file = join(deckDir(deckId(md, cfg)), `deck.${format}`)
   if (!existsSync(file)) {
-    await mkdir(dirname(file), { recursive: true })
-    await slidevExport(md, cfg, format, file)
+    const run = await slidevExport(md, cfg, (d) => ['--format', format, '--output', join(d, `deck.${format}`), '--with-clicks'], 240_000)
+    try {
+      await mkdir(dirname(file), { recursive: true })
+      await rename(join(run.dir, `deck.${format}`), file)
+    } finally {
+      await run.cleanup()
+    }
   }
   return file
 }
@@ -507,17 +512,18 @@ async function buildSPA(md, cfg) {
   if (existsSync(join(dir, 'index.html'))) return id
   if (inflightBuilds.has(id)) return inflightBuilds.get(id).then(() => id)
   const p = (async () => {
-    const entry = join(WORK, `spa-${id}.md`)
-    await writeFile(entry, withTheme(await parseDeck(md), cfg))
+    const deck = withTheme(await parseDeck(md), cfg)
     const release = await acquire()
     try {
-      const tmp = `${dir}.tmp`
-      await rm(tmp, { recursive: true, force: true })
-      await exec(SLIDEV, ['build', entry, '--base', './', '--router-mode', 'hash', '--out', tmp], { cwd: ROOT, timeout: 300_000, maxBuffer: 1 << 24 })
-      const index = join(tmp, 'index.html')
-      await writeFile(index, (await readFile(index, 'utf8')).replace(/<head[^>]*>/i, (h) => h + STORAGE_SHIM))
-      await rm(dir, { recursive: true, force: true })
-      await rename(tmp, dir)
+      const run = await isolation.run((d) => ['build', join(d, 'slides.md'), '--base', './', '--router-mode', 'hash', '--out', join(d, 'out')], { md: deck, timeout: 300_000 })
+      try {
+        const index = join(run.dir, 'out', 'index.html')
+        await writeFile(index, (await readFile(index, 'utf8')).replace(/<head[^>]*>/i, (h) => h + STORAGE_SHIM))
+        await rm(dir, { recursive: true, force: true })
+        await rename(join(run.dir, 'out'), dir)
+      } finally {
+        await run.cleanup()
+      }
     } finally {
       release()
     }
