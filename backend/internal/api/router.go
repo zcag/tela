@@ -216,6 +216,8 @@ func registerRoutes(srv *Server, mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/pages/{id}/deck.md", srv.ExportPageDeckMarkdown)
 	mux.HandleFunc("GET /api/deck/d/{renderId}/{file}", srv.ServeDeckAsset)
 	mux.HandleFunc("GET /api/deck/present/{token}/{path...}", srv.ServeDeckPresent)
+	mux.HandleFunc("GET /api/deck/sync/{token}", srv.DeckSyncStream)
+	mux.HandleFunc("POST /api/deck/sync/{token}", srv.DeckSyncPublish)
 	mux.HandleFunc("GET /api/deck/themes", srv.ServeDeckThemes)
 
 	mux.HandleFunc("GET /api/pages/{id}/comments", srv.ListComments)

@@ -173,13 +173,17 @@ alone (one build serves member and public Present). Two things make that work:
 > pushes `{ path, query }` objects, so both shapes are handled). No-op at root base
 > (Chromium export builds).
 
-Known cost of the sandbox: a presenter window no longer drives a separate audience
-window. Slidev syncs them over BroadcastChannel, and two opaque origins never share
-one. Presenter mode itself (notes, next slide, timer) works.
+> **PRESENT_SYNC.** Slidev keeps a presenter window and an audience window in step
+> over a BroadcastChannel, and two opaque origins never share one. The same setup
+> file registers a Slidev sync method (`addSyncMethod`, public API) that relays
+> state through tela instead (`deck_sync.go`): `GET /api/deck/sync/{token}` is an
+> SSE stream, `POST` (text/plain, so no CORS preflight) publishes one update. The
+> channel is deck + viewer, so all of one member's windows of a deck stay in step,
+> on any device, and nobody else's; a public viewer's channel is its token. The
+> server relays opaque JSON (64 KB cap, 16 windows per channel) and stores nothing.
 
-Cross-device presenter↔audience sync is **out of scope** by design: Slidev static
-builds only sync same-device (BroadcastChannel/localStorage); cross-device needs a
-dev server + `--remote`, which we don't run.
+Slidev's own sync server (dev server + `--remote`) is not used; the relay above
+covers presenter/audience sync across windows and devices for one viewer.
 
 ## Caching & invalidation
 

@@ -135,6 +135,10 @@ type Server struct {
 	// correctness-independent (renders are content-keyed); see deck_warm.go.
 	deckWarm *deckWarmer
 
+	// deckSync relays Slidev's presenter/audience sync between a viewer's own
+	// Present windows; the sandbox cuts them off from each other (deck_sync.go).
+	deckSync deckSyncHub
+
 	// aiHealth caches the background prober's latest reachability verdict for the
 	// embedder + chat model, so host-context's `ai_available` reflects whether AI
 	// is actually serving (not just configured). Zero value = "not yet probed",

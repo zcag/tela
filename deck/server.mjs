@@ -64,7 +64,8 @@ const MAX_CONCURRENCY = Number(process.env.DECK_CONCURRENCY || 2)
 // r7: inject a router guard that undoes Slidev's base double-prepend on programmatic
 //     nav (the "404 on slide 2" bug under a sub-path --base). See SPA_NAV_FIX below.
 // r8: path-independent SPA (relative base + hash router) so tela can serve it under
-//     a per-viewer token path in an opaque-origin sandbox; storage shim in index.html.
+//     a per-viewer token path in an opaque-origin sandbox; storage shim in index.html;
+//     presenter/audience sync relayed through tela (PRESENT_SYNC).
 const RENDER_VERSION = 'r8'
 
 // The look lives entirely in the theme package — tela owns no layouts/styles.
@@ -125,9 +126,49 @@ await mkdir(WORK, { recursive: true })
 // Under an absolute sub-path base the same prefix doubled the base instead. Either
 // way the fix is to strip BASE_URL from what is pushed, before the router resolves
 // it. No-ops at root base (BASE_URL === '/'), e.g. Chromium export builds.
+//
+// PRESENT_SYNC: in tela's sandbox every Present window has its own opaque origin,
+// so Slidev's BroadcastChannel never links a presenter window to an audience one.
+// When served under /api/deck/present/{token}/, register a Slidev sync method that
+// relays state through tela (/api/deck/sync/{token}: SSE in, text/plain POST out,
+// neither needs a CORS preflight). Writes are coalesced per channel, latest wins.
 await mkdir(join(WORK, 'setup'), { recursive: true })
-await writeFile(join(WORK, 'setup', 'main.mjs'), `// Injected by the tela deck sidecar, not part of any deck. See SPA_NAV_FIX in server.mjs.
+await writeFile(join(WORK, 'setup', 'main.mjs'), `// Injected by the tela deck sidecar, not part of any deck. See SPA_NAV_FIX and PRESENT_SYNC in server.mjs.
+import { addSyncMethod } from '@slidev/client'
+
+function telaSync(url) {
+  const id = Math.random().toString(36).slice(2)
+  const handlers = new Map()
+  const pending = new Map()
+  let timer = null
+  const flush = () => {
+    timer = null
+    for (const [k, s] of pending) fetch(url, { method: 'POST', body: JSON.stringify({ k, s, from: id }) }).catch(() => {})
+    pending.clear()
+  }
+  new EventSource(url).onmessage = (e) => {
+    try {
+      const m = JSON.parse(e.data)
+      if (m.from !== id) handlers.get(m.k)?.(m.s)
+    } catch {}
+  }
+  return {
+    enabled: true,
+    init(key, onUpdate) {
+      handlers.set(key, onUpdate)
+      return (state, updating) => {
+        if (updating) return
+        pending.set(key, JSON.parse(JSON.stringify(state)))
+        timer ??= setTimeout(flush, 40)
+      }
+    },
+  }
+}
+
 export default function ({ router }) {
+  const present = location.pathname.match(new RegExp('/api/deck/present/([^/]+)/'))
+  if (present) addSyncMethod(telaSync('/api/deck/sync/' + present[1]))
+
   const base = import.meta.env.BASE_URL
   if (!base || base === '/') return
   const rel = (p) => (typeof p === 'string' && p.startsWith(base) ? '/' + p.slice(base.length) : p)
