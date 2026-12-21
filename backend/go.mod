@@ -2,6 +2,8 @@ module github.com/zcag/tela/backend
 
 go 1.26.0
 
+toolchain go1.27.5
+
 require (
 	github.com/MicahParks/keyfunc/v3 v3.8.0
 	github.com/coder/websocket v1.8.14
