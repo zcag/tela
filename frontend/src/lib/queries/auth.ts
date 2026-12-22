@@ -105,6 +105,41 @@ export function useUpdateProfile() {
   })
 }
 
+// Changing the username: the old one stays the user's (redirects, mentions,
+// poll votes, sign-in), so nothing they wrote breaks. Usernames appear in many
+// cached lists (members, comments, history), so everything is refetched.
+export function useChangeUsername() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (username: string) =>
+      api<{ username: string }>('/api/users/me/username', {
+        method: 'PATCH',
+        body: JSON.stringify({ username }),
+      }),
+    onSuccess: ({ username }) => {
+      qc.setQueryData<AuthUser | null>(authKeys.me(), (curr) =>
+        curr ? { ...curr, username } : curr,
+      )
+      void qc.invalidateQueries()
+    },
+  })
+}
+
+export type UsernameCheck =
+  | { available: true; username: string }
+  | { available: false; code: string; message: string }
+
+export function useUsernameCheck(username: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...authKeys.me(), 'username-check', username],
+    queryFn: () =>
+      api<UsernameCheck>(`/api/users/me/username/check?username=${encodeURIComponent(username)}`),
+    enabled,
+    staleTime: 10_000,
+    retry: false,
+  })
+}
+
 export interface SetupInput {
   username: string
   email: string

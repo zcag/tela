@@ -227,6 +227,10 @@ func (s *Server) CreateAdminUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "password must be at least 8 characters")
 		return
 	}
+	if ae := checkHandleAvailable(r.Context(), username, newUsernameClash, s.DB); ae != nil {
+		writeError(w, ae.Status, ae.Code, ae.Message)
+		return
+	}
 	// Email is optional for admin-created users. When present it must be valid;
 	// admin-created accounts are treated as pre-confirmed (no verify email).
 	email := normalizeEmail(req.Email)

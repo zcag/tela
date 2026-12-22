@@ -112,6 +112,9 @@ func main() {
 		case "set-plan":
 			runSetPlan(d, os.Args[2:])
 			return
+		case "rename-user":
+			runRenameUser(d, os.Args[2:])
+			return
 		case "grant":
 			runGrant(d, os.Args[2:])
 			return

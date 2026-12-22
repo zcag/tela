@@ -174,3 +174,18 @@ func indexOf(hay, needle string) int {
 	}
 	return -1
 }
+
+func TestApplyVote_FormerNameIsTheSameVoter(t *testing.T) {
+	// ada renamed to ada-l: voting again moves her old vote instead of adding one.
+	out, changed, err := ApplyVote(sample, "offsite", "Berlin", "ada-l", "ada")
+	if err != nil || !changed {
+		t.Fatalf("vote: changed=%v err=%v", changed, err)
+	}
+	if countVoter(out, "ada") != 0 || voterOf2(out, "ada-l") != "Berlin" {
+		t.Fatalf("old vote should move to the new name under Berlin:\n%s", out)
+	}
+	out, _, _ = ApplyVote(sample, "offsite", "", "ada-l", "ada")
+	if countVoter(out, "ada") != 0 {
+		t.Fatalf("retract should drop the vote cast under the old name:\n%s", out)
+	}
+}

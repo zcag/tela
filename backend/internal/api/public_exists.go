@@ -70,13 +70,14 @@ func (s *Server) publicHandlePathExists(r *http.Request) existsResult {
 	if handle == "" {
 		return existsNo
 	}
-	kind, ownerID, _, _, err := s.lookupHandle(ctx, handle)
+	owner, err := s.lookupHandle(ctx, handle)
 	if errors.Is(err, sql.ErrNoRows) {
 		return existsNo
 	}
 	if err != nil {
 		return existsUnknown
 	}
+	kind, ownerID := owner.Kind, owner.ID
 
 	slug := r.PathValue("slug")
 	if slug == "" {

@@ -545,9 +545,10 @@ func (s *Server) digestUpdates(ctx context.Context, userID int64, sinceStr strin
 func (s *Server) digestForYou(ctx context.Context, userID int64, sinceStr, home string) []mailer.DigestForYou {
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT n.type, n.subject_id, COALESCE(n.space_id, 0),
-		       COALESCE(n.data->>'page_title', ''), COALESCE(n.data->>'actor_username', ''),
+		       COALESCE(n.data->>'page_title', ''), COALESCE(au.username, n.data->>'actor_username', ''),
 		       COALESCE(n.data->>'snippet', '')
 		  FROM notifications n
+		  LEFT JOIN users au ON au.id = n.actor_id
 		 WHERE n.user_id = $1 AND n.created_at >= $2
 		 ORDER BY n.created_at DESC
 		 LIMIT 5`, userID, sinceStr)

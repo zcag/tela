@@ -87,7 +87,7 @@ func (s *Server) Register(w http.ResponseWriter, r *http.Request) {
 	// slugs, so reject a reserved word or a collision with an existing org slug
 	// (the username's own uniqueness is caught by the INSERT below). Runs after
 	// the cheap field validation so a malformed request still 400s first.
-	if ae := checkHandleAvailable(r.Context(), username, orgSlugTaken, s.DB); ae != nil {
+	if ae := checkHandleAvailable(r.Context(), username, newUsernameClash, s.DB); ae != nil {
 		writeError(w, ae.Status, ae.Code, ae.Message)
 		return
 	}

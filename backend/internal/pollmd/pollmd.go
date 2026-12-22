@@ -32,12 +32,18 @@ var (
 // ApplyVote records `username`'s vote for `choice` (an option label) in the poll
 // `pollID` within `body`, returning the rewritten body. It first removes the
 // user's existing vote anywhere in that poll (so changing a vote is a move), then
-// adds it under the chosen option. An empty `choice` retracts the vote. `changed`
-// is false when the body already reflected the vote (idempotent no-op).
-func ApplyVote(body, pollID, choice, username string) (out string, changed bool, err error) {
+// adds it under the chosen option. formerNames are usernames the voter has since
+// changed: a vote cast under one is theirs too, and is moved to the current name.
+// An empty `choice` retracts the vote. `changed` is false when the body already
+// reflected the vote (idempotent no-op).
+func ApplyVote(body, pollID, choice, username string, formerNames ...string) (out string, changed bool, err error) {
 	username = strings.TrimPrefix(strings.TrimSpace(username), "@")
 	if username == "" {
 		return body, false, errors.New("empty username")
+	}
+	mine := map[string]bool{username: true}
+	for _, n := range formerNames {
+		mine[strings.TrimPrefix(strings.TrimSpace(n), "@")] = true
 	}
 	// Preserve the document's newline flavor on the round-trip.
 	nl := "\n"
@@ -55,7 +61,7 @@ func ApplyVote(body, pollID, choice, username string) (out string, changed bool,
 	// 1. Drop the user's current vote wherever it sits in this poll.
 	kept := make([]string, 0, len(inner)+1)
 	for _, ln := range inner {
-		if voterOf(ln) == username {
+		if v := voterOf(ln); v != "" && mine[v] {
 			continue
 		}
 		kept = append(kept, ln)

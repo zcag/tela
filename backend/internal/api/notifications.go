@@ -227,7 +227,8 @@ func (s *Server) notifyPageMentions(ctx context.Context, actor *auth.User, pageI
 // commentMentionRE matches `@username` in a comment body: plain text, so a
 // person typing in the composer and an agent writing through MCP use the same
 // form. Usernames are resolved against the space's members, so an `@` in an
-// email address or a stray handle that matches nobody notifies no one.
+// email address or a stray handle that matches nobody notifies no one. A
+// username its owner has since changed still reaches them.
 var commentMentionRE = regexp.MustCompile(`(?:^|[^\w@.])@([A-Za-z0-9][A-Za-z0-9_.-]*[A-Za-z0-9_]|[A-Za-z0-9])`)
 
 func parseCommentMentions(body string) []string {
@@ -262,7 +263,8 @@ func (s *Server) notifyCommentMentions(ctx context.Context, actor *auth.User, c 
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT DISTINCT u.id FROM users u
 		  JOIN space_access sa ON sa.user_id = u.id AND sa.space_id = $1 AND sa.role IN ('owner', 'editor')
-		 WHERE u.id <> $2 AND u.id <> $3 AND lower(u.username) IN (`+strings.Join(ph, ",")+`)`, args...)
+		 WHERE u.id <> $2 AND u.id <> $3 AND (lower(u.username) IN (`+strings.Join(ph, ",")+`)
+		       OR u.id IN (SELECT user_id FROM username_aliases WHERE lower(handle) IN (`+strings.Join(ph, ",")+`)))`, args...)
 	if err != nil {
 		slog.Error("notify comment mentions: resolve recipients", "comment_id", c.ID, "err", err)
 		return

@@ -375,10 +375,11 @@ func (s *Server) HandlePublicUserOG(w http.ResponseWriter, r *http.Request) {
 		writeNotFoundHTML(w)
 		return
 	}
-	var name, bio string
-	err := s.DB.QueryRowContext(r.Context(),
-		`SELECT username, bio FROM users WHERE LOWER(username) = LOWER($1)`, username).Scan(&name, &bio)
-	if errors.Is(err, sql.ErrNoRows) {
+	// Same gate as the handle home (handleOwnerWhere): an owner row on a public
+	// ORG space does NOT give the user a home, so it must not render a card.
+	owner, err := s.lookupHandle(r.Context(), username)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (owner.Kind != handleKindUser ||
+		!s.handleHasPublicSpace(r.Context(), handleKindUser, owner.ID))) {
 		writeNotFoundHTML(w)
 		return
 	}
@@ -386,14 +387,7 @@ func (s *Server) HandlePublicUserOG(w http.ResponseWriter, r *http.Request) {
 		writeInternalHTML(w)
 		return
 	}
-	// Same gate as the handle home (handleOwnerWhere): an owner row on a public
-	// ORG space does NOT give the user a home, so it must not render a card.
-	_, uid, _, _, resolved := s.resolveHandle(r.Context(), name)
-	hasPublic := resolved && s.handleHasPublicSpace(r.Context(), handleKindUser, uid)
-	if !hasPublic {
-		writeNotFoundHTML(w)
-		return
-	}
+	name, bio := owner.Handle, owner.Bio
 
 	base := canonicalBaseURL()
 	// /u/{name} is the LEGACY form and redirects to /{name}; canonical points at
@@ -425,8 +419,8 @@ func (s *Server) HandlePublicUserOG(w http.ResponseWriter, r *http.Request) {
 // for a USER or an ORG. Gated on handleHasPublicSpace — the same predicate
 // GetPublicByHandle uses — so a card is never served for a home that 404s.
 func (s *Server) HandleHandleHomeOG(w http.ResponseWriter, r *http.Request) {
-	handle := r.PathValue("handle")
-	kind, ownerID, name, bio, ok := s.resolveHandle(r.Context(), handle)
+	owner, ok := s.resolveHandle(r.Context(), r.PathValue("handle"))
+	kind, ownerID, name, bio, handle := owner.Kind, owner.ID, owner.Name, owner.Bio, owner.Handle
 	if !ok || !s.handleHasPublicSpace(r.Context(), kind, ownerID) {
 		writeNotFoundHTML(w)
 		return
@@ -490,12 +484,12 @@ func (s *Server) HandleHandleHomeOG(w http.ResponseWriter, r *http.Request) {
 // HandleHandleSpaceOG — GET /{handle}/{spaceSlug} (bot UAs). Resolves the pretty
 // URL to its space and renders the same card as the id route.
 func (s *Server) HandleHandleSpaceOG(w http.ResponseWriter, r *http.Request) {
-	kind, ownerID, _, _, ok := s.resolveHandle(r.Context(), r.PathValue("handle"))
+	owner, ok := s.resolveHandle(r.Context(), r.PathValue("handle"))
 	if !ok {
 		writeNotFoundHTML(w)
 		return
 	}
-	id, _, err := s.publicSpaceIDForHandle(r, kind, ownerID, r.PathValue("spaceSlug"))
+	id, _, err := s.publicSpaceIDForHandle(r, owner.Kind, owner.ID, r.PathValue("spaceSlug"))
 	if errors.Is(err, sql.ErrNoRows) {
 		writeNotFoundHTML(w)
 		return
@@ -518,12 +512,12 @@ func (s *Server) HandleHandleSpaceOG(w http.ResponseWriter, r *http.Request) {
 // is decorative and never checked, so a stale slug from before a retitle still
 // serves the right page instead of 404ing.
 func (s *Server) HandleHandlePageOG(w http.ResponseWriter, r *http.Request) {
-	kind, ownerID, _, _, ok := s.resolveHandle(r.Context(), r.PathValue("handle"))
+	owner, ok := s.resolveHandle(r.Context(), r.PathValue("handle"))
 	if !ok {
 		writeNotFoundHTML(w)
 		return
 	}
-	spaceID, _, err := s.publicSpaceIDForHandle(r, kind, ownerID, r.PathValue("spaceSlug"))
+	spaceID, _, err := s.publicSpaceIDForHandle(r, owner.Kind, owner.ID, r.PathValue("spaceSlug"))
 	if errors.Is(err, sql.ErrNoRows) {
 		writeNotFoundHTML(w)
 		return
@@ -549,8 +543,8 @@ func (s *Server) HandleHandlePageOG(w http.ResponseWriter, r *http.Request) {
 // card image, for a user OR an org (the older /api/public/users/{name}/og.png
 // stays for the legacy /u/ route).
 func (s *Server) HandleHandleOGImage(w http.ResponseWriter, r *http.Request) {
-	handle := r.PathValue("handle")
-	kind, ownerID, name, bio, ok := s.resolveHandle(r.Context(), handle)
+	owner, ok := s.resolveHandle(r.Context(), r.PathValue("handle"))
+	kind, ownerID, name, bio := owner.Kind, owner.ID, owner.Name, owner.Bio
 	if !ok || !s.handleHasPublicSpace(r.Context(), kind, ownerID) {
 		http.NotFound(w, r)
 		return
@@ -595,10 +589,11 @@ func (s *Server) HandlePublicSpaceOGImage(w http.ResponseWriter, r *http.Request
 // 404 unless the user exists and has at least one public space (mirrors HandlePublicUserOG).
 func (s *Server) HandlePublicUserOGImage(w http.ResponseWriter, r *http.Request) {
 	username := r.PathValue("username")
-	var name, bio string
-	err := s.DB.QueryRowContext(r.Context(),
-		`SELECT username, bio FROM users WHERE LOWER(username) = LOWER($1)`, username).Scan(&name, &bio)
-	if errors.Is(err, sql.ErrNoRows) {
+	// Same gate as the handle home (handleOwnerWhere): an owner row on a public
+	// ORG space does NOT give the user a home, so it must not render a card.
+	owner, err := s.lookupHandle(r.Context(), username)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (owner.Kind != handleKindUser ||
+		!s.handleHasPublicSpace(r.Context(), handleKindUser, owner.ID))) {
 		http.NotFound(w, r)
 		return
 	}
@@ -606,14 +601,7 @@ func (s *Server) HandlePublicUserOGImage(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "error", http.StatusInternalServerError)
 		return
 	}
-	// Same gate as the handle home (handleOwnerWhere): an owner row on a public
-	// ORG space does NOT give the user a home, so it must not render a card.
-	_, uid, _, _, resolved := s.resolveHandle(r.Context(), name)
-	hasPublic := resolved && s.handleHasPublicSpace(r.Context(), handleKindUser, uid)
-	if !hasPublic {
-		http.NotFound(w, r)
-		return
-	}
+	name, bio := owner.Handle, owner.Bio
 	sub := bio
 	if sub == "" {
 		sub = "on tela"

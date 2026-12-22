@@ -83,7 +83,7 @@ func (s *Server) Setup(w http.ResponseWriter, r *http.Request) {
 	// Unified-handle guard: the username shares a public namespace with org
 	// slugs, so reject reserved words / org-slug collisions (own-username
 	// uniqueness is caught by the INSERT).
-	if ae := checkHandleAvailable(r.Context(), username, orgSlugTaken, s.DB); ae != nil {
+	if ae := checkHandleAvailable(r.Context(), username, newUsernameClash, s.DB); ae != nil {
 		writeError(w, ae.Status, ae.Code, ae.Message)
 		return
 	}

@@ -73,7 +73,11 @@ func (s *Server) votePollCore(ctx context.Context, u *auth.User, k *auth.APIKey,
 		return ae
 	}
 
-	newBody, changed, err := pollmd.ApplyVote(existing.Body, pollID, choice, u.Username)
+	former, err := formerUsernames(ctx, tx, u.ID)
+	if err != nil {
+		return &apiErr{http.StatusInternalServerError, "internal", "lookup former usernames failed"}
+	}
+	newBody, changed, err := pollmd.ApplyVote(existing.Body, pollID, choice, u.Username, former...)
 	switch {
 	case errors.Is(err, pollmd.ErrPollNotFound):
 		return &apiErr{http.StatusNotFound, "not_found", "poll not found on this page"}
@@ -134,10 +138,16 @@ func (s *Server) ResolveUsers(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"users": []resolvedUser{}})
 		return
 	}
+	// A handle may be a username its owner has since changed (an old poll vote):
+	// it still resolves to them, answered under the handle that was asked about.
 	rows, err := s.DB.QueryContext(r.Context(),
-		`SELECT id, username, COALESCE(NULLIF(display_name, ''), username)
-		   FROM users
-		  WHERE username = ANY($1) AND is_active = 1`, handles)
+		`SELECT u.id, u.username, COALESCE(NULLIF(u.display_name, ''), u.username)
+		   FROM users u
+		  WHERE u.username = ANY($1) AND u.is_active = 1
+		 UNION ALL
+		 SELECT u.id, a.handle, COALESCE(NULLIF(u.display_name, ''), u.username)
+		   FROM username_aliases a JOIN users u ON u.id = a.user_id
+		  WHERE a.handle = ANY($1) AND u.is_active = 1`, handles)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", "resolve failed")
 		return

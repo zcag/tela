@@ -50,6 +50,27 @@ func runCreateAdmin(d *sql.DB, args []string) {
 	slog.Info("create-admin: created instance admin", "username", username, "id", id)
 }
 
+// runRenameUser: `tela rename-user <username|id> <new-username>`. The old
+// username stays the user's (redirects, mentions, poll votes, sign-in).
+func runRenameUser(d *sql.DB, args []string) {
+	if len(args) != 2 {
+		fatal("usage: tela rename-user <username|id> <new-username>")
+	}
+	ctx := context.Background()
+	var id int64
+	var old string
+	if err := d.QueryRowContext(ctx,
+		`SELECT id, username FROM users WHERE username = $1 OR CAST(id AS TEXT) = $1
+		  ORDER BY (username = $1) DESC LIMIT 1`, args[0]).Scan(&id, &old); err != nil {
+		fatal("rename-user: no such user", "user", args[0])
+	}
+	got, err := api.RenameUser(ctx, d, id, args[1])
+	if err != nil {
+		fatal("rename-user", "err", err)
+	}
+	fmt.Printf("renamed user %d: %s -> %s\n", id, old, got)
+}
+
 // runSetPlan: `tela set-plan <user|org> <id> <plan_key>` — assign a plan tier.
 // Validates the plan's account_kind matches the target kind.
 func runSetPlan(d *sql.DB, args []string) {

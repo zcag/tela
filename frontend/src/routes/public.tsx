@@ -39,6 +39,24 @@ export function PublicDiscoverRoute() {
   )
 }
 
+// A handle URL that reached its owner under another name (a username they have
+// since changed, or different casing) is rewritten to the owner's current
+// handle in place, keeping the rest of the path. replaceState, not router
+// navigation, so the loaded view isn't refetched or remounted.
+function useCanonicalHandle(requested: string, canonical: string | undefined) {
+  useEffect(() => {
+    if (!canonical || canonical === requested) return
+    const path = window.location.pathname
+    const prefix = `/${requested}`
+    if (path !== prefix && !path.startsWith(`${prefix}/`)) return
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `/${canonical}${path.slice(prefix.length)}${window.location.search}${window.location.hash}`,
+    )
+  }, [requested, canonical])
+}
+
 // Legacy /u/{handle} → /{handle}. Handles are now unified GitHub-style at the
 // root, so the old author URL just redirects (keeps existing links working).
 export function PublicUserRoute() {
@@ -51,6 +69,7 @@ export function PublicUserRoute() {
 export function PublicHandleRoute() {
   const { handle } = useParams({ from: '/$handle' })
   const query = usePublicByHandle(handle)
+  useCanonicalHandle(handle, query.data?.handle)
 
   if (query.isLoading) {
     return (
@@ -73,6 +92,7 @@ export function PublicHandleRoute() {
 export function PublicHandleSpaceRoute() {
   const { handle, spaceSlug } = useParams({ from: '/$handle/$spaceSlug' })
   const spaceQuery = usePublicByHandleSpace(handle, spaceSlug)
+  useCanonicalHandle(handle, spaceQuery.data?.space.owner_handle)
   const spaceId = spaceQuery.data?.space.id
   const treeQuery = usePublicSpaceTree(spaceId ?? -1, spaceId != null)
 
@@ -190,10 +210,11 @@ export function PublicHandlePageRoute() {
   const pageQuery = usePublicSpacePage(spaceId ?? -1, pageId, spaceId != null)
 
   const pageTitle = pageQuery.data?.page.title ?? ''
+  const ownerHandle = spaceQuery.data?.space.owner_handle || handle
   useEffect(() => {
     if (!pageQuery.data) return
     const slug = pageSlug(pageTitle)
-    const base = `/${handle}/${spaceSlug}/${pageId}`
+    const base = `/${ownerHandle}/${spaceSlug}/${pageId}`
     const desired = slug ? `${base}/${slug}` : base
     if (window.location.pathname !== desired) {
       window.history.replaceState(
@@ -202,7 +223,7 @@ export function PublicHandlePageRoute() {
         desired + window.location.search + window.location.hash,
       )
     }
-  }, [pageQuery.data, pageTitle, handle, spaceSlug, pageId])
+  }, [pageQuery.data, pageTitle, ownerHandle, spaceSlug, pageId])
 
   if (spaceQuery.isLoading || (spaceId != null && pageQuery.isLoading)) {
     return (

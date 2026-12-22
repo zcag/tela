@@ -2,7 +2,14 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { LogOut } from 'lucide-react'
 import { ApiError } from '../../lib/api'
-import { useDeleteMyAccount, useMe, useUpdateProfile } from '../../lib/queries/auth'
+import {
+  useChangeUsername,
+  useDeleteMyAccount,
+  useMe,
+  useUpdateProfile,
+  useUsernameCheck,
+} from '../../lib/queries/auth'
+import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import {
   useChangePassword,
   useLogoutEverywhere,
@@ -82,8 +89,52 @@ function SectionHeader({
   )
 }
 
+// Mirrors the backend's rule for a new username (username_change.go).
+const USERNAME_RE = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/
+const MAX_USERNAME_LEN = 39
+
+function usernameShapeError(v: string): string | null {
+  if (v.length < 2 || v.length > MAX_USERNAME_LEN) return 'Use 2 to 39 characters.'
+  if (!USERNAME_RE.test(v))
+    return "Use lowercase letters, digits, '.', '_' or '-', starting and ending with a letter or digit."
+  if (/^[0-9]+$/.test(v)) return "A username can't be only digits."
+  return null
+}
+
 function AccountSection() {
   const me = useMe()
+  const change = useChangeUsername()
+  const current = me.data?.username ?? ''
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [savedFrom, setSavedFrom] = useState<string | null>(null)
+
+  const next = value.trim().replace(/^@/, '').toLowerCase()
+  const shapeError = next && next !== current ? usernameShapeError(next) : null
+  const debounced = useDebouncedValue(next, 300)
+  const check = useUsernameCheck(
+    debounced,
+    editing && debounced !== '' && debounced !== current && usernameShapeError(debounced) == null,
+  )
+  const settled = debounced === next
+  const unavailable = settled && check.data?.available === false ? check.data.message : null
+  const canSave =
+    next !== '' && next !== current && !shapeError && settled && check.data?.available === true
+
+  async function handleSave() {
+    setError(null)
+    try {
+      const from = current
+      await change.mutateAsync(next)
+      setSavedFrom(from)
+      setEditing(false)
+      setValue('')
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Something went wrong. Try again.')
+    }
+  }
+
   return (
     <section
       aria-labelledby="settings-account"
@@ -91,15 +142,90 @@ function AccountSection() {
     >
       <SectionHeader
         title="Account"
-        description="The username you signed in with. Renames aren't supported yet."
+        description="Your username is your @handle, and the address of your public pages."
       />
-      <div className="flex flex-col gap-[var(--space-1)]" id="settings-account">
+      <div className="flex flex-col gap-[var(--space-2)] max-w-[24rem]" id="settings-account">
         <span className="text-[length:var(--text-xs)] uppercase tracking-wider text-[var(--text-muted)] font-[family-name:var(--font-sans)]">
           Username
         </span>
-        <span className="text-[length:var(--text-base)] text-[var(--text-primary)] font-[family-name:var(--font-sans)]">
-          {me.data?.username ?? '—'}
-        </span>
+        {!editing ? (
+          <div className="flex items-center gap-[var(--space-3)]">
+            <span className="text-[length:var(--text-base)] text-[var(--text-primary)] font-[family-name:var(--font-sans)] break-all">
+              {current}
+            </span>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={!current}
+              onClick={() => {
+                setEditing(true)
+                setValue(current)
+                setError(null)
+                setSavedFrom(null)
+              }}
+            >
+              Change
+            </Button>
+          </div>
+        ) : (
+          <>
+            <Input
+              aria-label="New username"
+              value={value}
+              autoFocus
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              onChange={(e) => {
+                setValue(e.target.value.slice(0, MAX_USERNAME_LEN + 1))
+                setError(null)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && canSave && !change.isPending) void handleSave()
+                if (e.key === 'Escape') setEditing(false)
+              }}
+            />
+            {shapeError || unavailable ? (
+              <p role="alert" className="m-0 text-[length:var(--text-sm)] text-[var(--danger)]">
+                {shapeError ?? unavailable}
+              </p>
+            ) : canSave ? (
+              <p role="status" className="m-0 text-[length:var(--text-sm)] text-[var(--success)]">
+                {next} is available.
+              </p>
+            ) : null}
+            {error ? (
+              <p role="alert" className="m-0 text-[length:var(--text-sm)] text-[var(--danger)]">
+                {error}
+              </p>
+            ) : null}
+            <p className="m-0 text-[length:var(--text-xs)] text-[var(--text-muted)] leading-[var(--leading-relaxed)]">
+              Your old username stays yours: links to your public pages redirect, @mentions and
+              poll votes still point to you, and you can still sign in with it. You can change
+              your username once a day.
+            </p>
+            <div className="flex gap-[var(--space-2)]">
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => void handleSave()}
+                disabled={!canSave || change.isPending}
+              >
+                {change.isPending ? 'Saving…' : 'Save username'}
+              </Button>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+            </div>
+          </>
+        )}
+        {savedFrom ? (
+          <p role="status" className="m-0 text-[length:var(--text-sm)] text-[var(--success)]">
+            Username changed. Links with {savedFrom} now redirect to {current}.
+          </p>
+        ) : null}
       </div>
     </section>
   )

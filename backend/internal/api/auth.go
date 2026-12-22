@@ -81,13 +81,16 @@ func (s *Server) Login(w http.ResponseWriter, r *http.Request) {
 		hash          string
 		isAdmin       int
 	)
-	// Match either the username verbatim or the email (case-insensitively, via
-	// the lowercased-email column). A username never contains '@', so the two
-	// namespaces don't collide in practice.
+	// Match the username verbatim, the email (case-insensitively, via the
+	// lowercased-email column), or a username the account has since changed.
 	err := s.DB.QueryRowContext(ctx, `
 		SELECT id, username, email, email_verified_at, password_hash, is_instance_admin
 		  FROM users
-		 WHERE (username = $1 OR email = $2) AND is_active = 1`,
+		 WHERE (username = $1 OR email = $2
+		        OR id IN (SELECT user_id FROM username_aliases WHERE LOWER(handle) = LOWER($1)))
+		   AND is_active = 1
+		 ORDER BY (username = $1 OR email = $2) DESC
+		 LIMIT 1`,
 		identifier, normalizeEmail(identifier),
 	).Scan(&userID, &username, &email, &emailVerified, &hash, &isAdmin)
 

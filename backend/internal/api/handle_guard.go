@@ -6,12 +6,13 @@ import (
 	"strings"
 )
 
-// Unified-handle guard. Users (users.username) and orgs (orgs.slug) share ONE
-// public namespace (/{handle}), so a new handle in either namespace must:
+// Unified-handle guard. Users (users.username), the usernames users have
+// changed away from (username_aliases, still theirs) and orgs (orgs.slug) share
+// ONE public namespace (/{handle}), so a new handle in any of them must:
 //   1. not be a reserved word (a top-level app route would shadow it), and
-//   2. not collide with an EXISTING handle in the OTHER namespace.
-// Existing rows are grandfathered — the guard only runs on create (Register +
-// org create), never retroactively.
+//   2. not collide with an EXISTING handle anywhere else in it.
+// Existing rows are grandfathered: the guard runs on create and rename (signup,
+// username change, org create and slug change), never retroactively.
 
 // reservedHandles are top-level paths the SPA, API or marketing landing own; a handle equal
 // to one of these would be unreachable (the route shadows it). Kept lowercase;
@@ -25,7 +26,7 @@ var reservedHandles = map[string]bool{
 	"well-known": true, "metrics": true, "sitemap": true, "favicon": true,
 	"robots": true, "verify-email": true, "forgot-password": true,
 	"reset-password": true,
-	"compare": true, "alternatives": true, "mcp": true, "pricing": true,
+	"compare":        true, "alternatives": true, "mcp": true, "pricing": true,
 	"privacy": true, "terms": true, "support": true,
 }
 
@@ -35,12 +36,25 @@ func reservedHandle(h string) bool {
 	return reservedHandles[strings.ToLower(strings.TrimSpace(h))]
 }
 
-// usernameTaken reports whether an existing user already owns this handle.
+// usernameTaken reports whether a user owns this handle, as their username or as
+// one they gave up (an alias stays theirs).
 func usernameTaken(ctx context.Context, q queryer, handle string) (bool, error) {
-	var n int
-	err := q.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM users WHERE LOWER(username) = LOWER($1)`, handle).Scan(&n)
-	return n > 0, err
+	var taken bool
+	err := q.QueryRowContext(ctx, `SELECT
+		EXISTS(SELECT 1 FROM users WHERE LOWER(username) = LOWER($1)) OR
+		EXISTS(SELECT 1 FROM username_aliases WHERE LOWER(handle) = LOWER($1))`, handle).Scan(&taken)
+	return taken, err
+}
+
+// newUsernameClash is the probe for a username a new account asks for: an org
+// slug, or a username another user has changed away from (still theirs). Other
+// users' current usernames are left to the INSERT's UNIQUE constraint.
+func newUsernameClash(ctx context.Context, q queryer, handle string) (bool, error) {
+	var taken bool
+	err := q.QueryRowContext(ctx, `SELECT
+		EXISTS(SELECT 1 FROM orgs WHERE LOWER(slug) = LOWER($1)) OR
+		EXISTS(SELECT 1 FROM username_aliases WHERE LOWER(handle) = LOWER($1))`, handle).Scan(&taken)
+	return taken, err
 }
 
 // orgSlugTaken reports whether an existing org already owns this handle.
@@ -68,4 +82,34 @@ func checkHandleAvailable(ctx context.Context, handle string, otherTaken func(co
 		return &apiErr{http.StatusConflict, "handle_taken", "that handle is already in use"}
 	}
 	return nil
+}
+
+// formerUsernames lists the usernames userID has changed away from.
+func formerUsernames(ctx context.Context, q queryer, userID int64) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `SELECT handle FROM username_aliases WHERE user_id = $1`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var h string
+		if err := rows.Scan(&h); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// handleUnavailable reports whether a generated username can't be used: it is
+// reserved, or a user (now or formerly) or an org already has it.
+func handleUnavailable(ctx context.Context, q queryer, handle string) (bool, error) {
+	if reservedHandle(handle) || strings.HasPrefix(strings.ToLower(handle), "deleted_") {
+		return true, nil
+	}
+	if taken, err := usernameTaken(ctx, q, handle); err != nil || taken {
+		return taken, err
+	}
+	return orgSlugTaken(ctx, q, handle)
 }

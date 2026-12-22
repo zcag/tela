@@ -250,6 +250,10 @@ func (s *Server) UpdateOrg(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_slug", "slug must be lowercase alphanumeric segments joined by '-'")
 			return
 		}
+		if ae := checkHandleAvailable(r.Context(), slug, usernameTaken, s.DB); ae != nil {
+			writeError(w, ae.Status, ae.Code, ae.Message)
+			return
+		}
 		n++
 		sets = append(sets, "slug = $"+strconv.Itoa(n))
 		args = append(args, slug)

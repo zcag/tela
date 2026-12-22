@@ -699,9 +699,13 @@ function PollBlockView({ node }: { node: MdNode }) {
       return { id: r?.id ?? handleFallbackId(h), name: r?.name ?? h, handle: h }
     }),
   }))
+  // A vote cast under a username I have since changed still resolves to my id.
+  const myId = me.data?.id
   const myChoice =
     username != null
-      ? (parsed.options.find((o) => o.handles.includes(username))?.label ?? null)
+      ? (parsed.options.find((o) =>
+          o.handles.some((h) => h === username || (myId != null && nameByHandle.get(h)?.id === myId)),
+        )?.label ?? null)
       : null
 
   const poll: PollData = {

@@ -19,7 +19,8 @@ import (
 //  2. Remove space memberships where the user is NOT the sole owner.
 //  3. Hard-delete spaces where they ARE the sole owner (same as DeleteSpace;
 //     cascades pages/comments via FK).
-//  4. Anonymise the user row: username → "deleted_{id}", email/bio/display_name
+//  4. Anonymise the user row: username → "deleted_{id}", former usernames
+//     dropped, email/bio/display_name
 //     → NULL, is_active → 0, deleted_at stamped. The row is kept so page
 //     authorship FKs don't break.
 //
@@ -110,7 +111,12 @@ func (s *Server) DeleteMyAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// 6. Anonymise the user row (keep for FK integrity; block future logins).
+	// 6. Anonymise the user row (keep for FK integrity; block future logins),
+	//    and drop the usernames they changed away from with it.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM username_aliases WHERE user_id = $1`, u.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "delete former usernames failed")
+		return
+	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE users SET
 		    username     = 'deleted_' || id,

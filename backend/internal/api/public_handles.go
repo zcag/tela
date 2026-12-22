@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -50,11 +51,12 @@ func (s *Server) GetPublicByHandle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	kind, ownerID, name, bio, ok := s.resolveHandle(r.Context(), handle)
+	owner, ok := s.resolveHandle(r.Context(), handle)
 	if !ok {
 		writeError(w, http.StatusNotFound, "not_found", "no such handle")
 		return
 	}
+	kind, ownerID := owner.Kind, owner.ID
 
 	spaces, err := s.publicSpacesForHandle(r, kind, ownerID)
 	if err != nil {
@@ -77,9 +79,9 @@ func (s *Server) GetPublicByHandle(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"kind":   kind,
-		"handle": handle,
-		"name":   name,
-		"bio":    bio,
+		"handle": owner.Handle,
+		"name":   owner.Name,
+		"bio":    owner.Bio,
 		"spaces": spaces,
 		"posts":  posts,
 	})
@@ -97,13 +99,13 @@ func (s *Server) GetPublicByHandleSpace(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusNotFound, "not_found", "no such public space")
 		return
 	}
-	kind, ownerID, _, _, ok := s.resolveHandle(r.Context(), handle)
+	ho, ok := s.resolveHandle(r.Context(), handle)
 	if !ok {
 		writeError(w, http.StatusNotFound, "not_found", "no such public space")
 		return
 	}
 
-	id, owner, err := s.publicSpaceIDForHandle(r, kind, ownerID, slug)
+	id, owner, err := s.publicSpaceIDForHandle(r, ho.Kind, ho.ID, slug)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "not_found", "no such public space")
 		return
@@ -128,51 +130,70 @@ func (s *Server) GetPublicByHandleSpace(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// resolveHandle maps a handle to (kind, ownerID, displayName, bio). User
-// namespace wins on a collision. bio is the user's bio (orgs have none → "").
-// ok=false when the handle matches no user and no org — OR when the lookup
+// handleOwner is what a public handle resolves to. Handle is the owner's
+// current handle, which differs from the one asked about when that was a
+// username its owner has since changed (or differed only in case), so callers
+// can point at the canonical URL.
+type handleOwner struct {
+	Kind   string
+	ID     int64
+	Handle string
+	Name   string
+	Bio    string
+}
+
+// resolveHandle maps a handle to its owner. User namespace wins on a collision,
+// then orgs, then usernames their owners have changed. bio is the user's bio
+// (orgs have none). ok=false when the handle matches nothing OR the lookup
 // itself failed, which every caller here renders as the same 404. The existence
 // probe (public_exists.go) must NOT conflate those (a DB error there would turn
 // a live URL into a hard 404 at the edge), so it calls lookupHandle instead.
-func (s *Server) resolveHandle(ctx context.Context, handle string) (kind string, ownerID int64, name, bio string, ok bool) {
-	kind, ownerID, name, bio, err := s.lookupHandle(ctx, handle)
-	return kind, ownerID, name, bio, err == nil
+func (s *Server) resolveHandle(ctx context.Context, handle string) (handleOwner, bool) {
+	o, err := s.lookupHandle(ctx, handle)
+	return o, err == nil
 }
 
 // lookupHandle is resolveHandle with the error kept: sql.ErrNoRows for "no such
 // handle", anything else for "we couldn't tell".
-func (s *Server) lookupHandle(ctx context.Context, handle string) (kind string, ownerID int64, name, bio string, err error) {
+func (s *Server) lookupHandle(ctx context.Context, handle string) (handleOwner, error) {
 	var (
-		uid         int64
-		username    string
+		o           = handleOwner{Kind: handleKindUser}
 		displayName string
-		userBio     string
 	)
-	err = s.DB.QueryRowContext(ctx,
-		`SELECT id, username, display_name, bio FROM users WHERE LOWER(username) = LOWER($1)`, handle).
-		Scan(&uid, &username, &displayName, &userBio)
+	err := s.DB.QueryRowContext(ctx,
+		`SELECT id, username, display_name, bio FROM users
+		  WHERE LOWER(username) = LOWER($1)
+		  ORDER BY (username = $1) DESC, id LIMIT 1`, handle).
+		Scan(&o.ID, &o.Handle, &displayName, &o.Bio)
 	if err == nil {
-		n := displayName
-		if n == "" {
-			n = username
-		}
-		return handleKindUser, uid, n, userBio, nil
+		o.Name = cmp.Or(displayName, o.Handle)
+		return o, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return "", 0, "", "", err
+		return handleOwner{}, err
 	}
 
-	var (
-		oid     int64
-		orgName string
-	)
+	org := handleOwner{Kind: handleKindOrg}
 	err = s.DB.QueryRowContext(ctx,
-		`SELECT id, name FROM orgs WHERE LOWER(slug) = LOWER($1)`, handle).
-		Scan(&oid, &orgName)
+		`SELECT id, slug, name FROM orgs WHERE LOWER(slug) = LOWER($1)`, handle).
+		Scan(&org.ID, &org.Handle, &org.Name)
 	if err == nil {
-		return handleKindOrg, oid, orgName, "", nil
+		return org, nil
 	}
-	return "", 0, "", "", err
+	if !errors.Is(err, sql.ErrNoRows) {
+		return handleOwner{}, err
+	}
+
+	err = s.DB.QueryRowContext(ctx,
+		`SELECT u.id, u.username, u.display_name, u.bio FROM username_aliases a
+		   JOIN users u ON u.id = a.user_id
+		  WHERE LOWER(a.handle) = LOWER($1)`, handle).
+		Scan(&o.ID, &o.Handle, &displayName, &o.Bio)
+	if err != nil {
+		return handleOwner{}, err
+	}
+	o.Name = cmp.Or(displayName, o.Handle)
+	return o, nil
 }
 
 // handleHasPublicSpace reports whether the account has ≥1 public space under

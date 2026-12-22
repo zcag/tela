@@ -221,8 +221,9 @@ func linkSSOIdentity(ctx context.Context, tx *sql.Tx, userID int64, id ssoIdenti
 var usernameSanitize = regexp.MustCompile(`[^a-z0-9._-]+`)
 
 // uniqueUsername derives a stable, valid username from the display name (or the
-// email local-part) and appends -2, -3, … until it doesn't collide. Falls back
-// to "user" when there's nothing usable.
+// email local-part) and appends -2, -3, ... until it is free: no user has it (now
+// or as a former username), no org uses it and it isn't reserved. Falls back to
+// "user" when there's nothing usable.
 func uniqueUsername(ctx context.Context, tx *sql.Tx, displayName, email string) (string, error) {
 	base := usernameSanitize.ReplaceAllString(pagemd.Translit(strings.TrimSpace(displayName)), "-")
 	base = strings.Trim(base, "-._")
@@ -240,13 +241,12 @@ func uniqueUsername(ctx context.Context, tx *sql.Tx, displayName, email string) 
 	}
 	candidate := base
 	for n := 2; ; n++ {
-		var x int
-		err := tx.QueryRowContext(ctx, `SELECT 1 FROM users WHERE username = $1`, candidate).Scan(&x)
-		if errors.Is(err, sql.ErrNoRows) {
-			return candidate, nil
-		}
+		taken, err := handleUnavailable(ctx, tx, candidate)
 		if err != nil {
 			return "", err
+		}
+		if !taken {
+			return candidate, nil
 		}
 		candidate = fmt.Sprintf("%s-%d", base, n)
 	}
