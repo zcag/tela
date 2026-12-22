@@ -15,6 +15,13 @@ func TestSlug(t *testing.T) {
 		{"", ""},        // empty title
 		{"---", ""},     // punctuation-only
 		{"Mixed 日本 text", "mixed-text"},
+		{"Ivo Šimić", "ivo-simic"},
+		{"Zofia Wąsik", "zofia-wasik"},
+		{"Trần Thị Hà", "tran-thi-ha"},
+		{"TRẦN THỊ HÀ", "tran-thi-ha"},
+		{"Łódź Øresund Đorđe", "lodz-oresund-dorde"},
+		{"Žižek Dvořák Erdős", "zizek-dvorak-erdos"},
+		{"Ｆｕｌｌ ﬁle", "full-file"},
 	}
 	for _, c := range cases {
 		if got := Slug(c.in); got != c.want {
@@ -40,6 +47,9 @@ func TestTranslit(t *testing.T) {
 		{"çağrı.ışık", "cagri.isik"},
 		{"İıĞğŞşÖöÜüÇç", "iiggssoouucc"},
 		{"José", "jose"},
+		{"Ivo Šimić", "ivo simic"},
+		{"Ærø Þór Straße", "aero thor strasse"},
+		{"Иван", "иван"},
 		{"plain", "plain"},
 	}
 	for _, c := range cases {

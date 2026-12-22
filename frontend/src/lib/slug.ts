@@ -1,21 +1,21 @@
 // Cosmetic page slugs — the Confluence-style URL piece (docs/visibility-model.md).
 //
-// MUST stay in parity with the backend (backend/internal/api/slug.go): same
+// MUST stay in parity with the backend (backend/internal/pagemd/codec.go, Translit + Slug): same
 // transliteration map, same truncation. The slug is never canonical (the page
 // id / share token is), but matching the backend keeps the address bar from
 // flickering between a backend-emitted slug (og:url, share links) and the
 // FE-canonicalised one.
 
+// Letters NFKD leaves whole; everything that decomposes loses its marks instead.
 const TRANSLIT: Record<string, string> = {
-  ç: 'c', Ç: 'c', ğ: 'g', Ğ: 'g', ı: 'i', İ: 'i',
-  ö: 'o', Ö: 'o', ş: 's', Ş: 's', ü: 'u', Ü: 'u',
-  à: 'a', á: 'a', â: 'a', ä: 'a', ã: 'a', å: 'a',
-  è: 'e', é: 'e', ê: 'e', ë: 'e',
-  ì: 'i', í: 'i', î: 'i', ï: 'i',
-  ò: 'o', ó: 'o', ô: 'o', õ: 'o',
-  ù: 'u', ú: 'u', û: 'u',
-  ñ: 'n', Ñ: 'n', ß: 'ss', æ: 'ae', œ: 'oe',
+  ı: 'i', ß: 'ss', ſ: 's',
+  æ: 'ae', Æ: 'ae', œ: 'oe', Œ: 'oe',
+  ł: 'l', Ł: 'l', ø: 'o', Ø: 'o',
+  đ: 'd', Đ: 'd', ð: 'd', Ð: 'd', þ: 'th', Þ: 'th',
+  ħ: 'h', Ħ: 'h', ŧ: 't', Ŧ: 't', ŋ: 'n', Ŋ: 'n', ƒ: 'f',
 }
+
+const NONSPACING_MARK = /\p{Mn}/u
 
 const MAX_SLUG_LEN = 60
 
@@ -25,7 +25,8 @@ const MAX_SLUG_LEN = 60
 export function pageSlug(title: string): string {
   let out = ''
   // for...of iterates by code point, so emoji don't split.
-  for (const ch of title) {
+  for (const ch of title.normalize('NFKD')) {
+    if (NONSPACING_MARK.test(ch)) continue
     out += ch in TRANSLIT ? TRANSLIT[ch] : ch.toLowerCase()
   }
   let s = out.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')

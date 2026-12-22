@@ -23,6 +23,7 @@ import (
 	"unicode"
 
 	"github.com/zcag/tela/backend/internal/models"
+	"golang.org/x/text/unicode/norm"
 	"gopkg.in/yaml.v3"
 )
 
@@ -284,29 +285,31 @@ func pageLink(baseURL string, spaceID, id int64, slug string) string {
 
 const maxSlugLen = 60
 
-// slugTranslit maps the accented letters tela actually sees (Turkish + common
-// Latin diacritics) to ASCII. Anything else not [a-z0-9] is dropped.
+// slugTranslit maps the letters that Unicode compatibility decomposition leaves
+// alone (no base letter + mark form) to ASCII. Everything that does decompose
+// (ş, š, ą, ạ, é, ő, …) loses its marks in Translit instead.
 var slugTranslit = map[rune]string{
-	'ç': "c", 'Ç': "c", 'ğ': "g", 'Ğ': "g", 'ı': "i", 'İ': "i",
-	'ö': "o", 'Ö': "o", 'ş': "s", 'Ş': "s", 'ü': "u", 'Ü': "u",
-	'à': "a", 'á': "a", 'â': "a", 'ä': "a", 'ã': "a", 'å': "a",
-	'è': "e", 'é': "e", 'ê': "e", 'ë': "e",
-	'ì': "i", 'í': "i", 'î': "i", 'ï': "i",
-	'ò': "o", 'ó': "o", 'ô': "o", 'õ': "o",
-	'ù': "u", 'ú': "u", 'û': "u",
-	'ñ': "n", 'Ñ': "n", 'ß': "ss", 'æ': "ae", 'œ': "oe",
+	'ı': "i", 'ß': "ss", 'ſ': "s",
+	'æ': "ae", 'Æ': "ae", 'œ': "oe", 'Œ': "oe",
+	'ł': "l", 'Ł': "l", 'ø': "o", 'Ø': "o",
+	'đ': "d", 'Đ': "d", 'ð': "d", 'Ð': "d", 'þ': "th", 'Þ': "th",
+	'ħ': "h", 'Ħ': "h", 'ŧ': "t", 'Ŧ': "t", 'ŋ': "n", 'Ŋ': "n", 'ƒ': "f",
 }
 
 var slugNonAlnum = regexp.MustCompile(`[^a-z0-9]+`)
 
-// Translit lowercases a string and maps accented Latin / Turkish letters to
-// their ASCII equivalents (ç→c, ğ→g, ş→s, ı→i, ö→o, ü→u, é→e, …), leaving every
-// other character (spaces, punctuation, digits) untouched for the caller to
-// handle. Slug builds on this; username generation reuses it so Turkish names
-// transliterate ("Çağrı" → "cagri") instead of having the letters dropped.
+// Translit lowercases a string and folds Latin letters to ASCII: NFKD splits off
+// diacritics (and folds compatibility forms like fullwidth letters and
+// ligatures), the nonspacing marks are dropped, and slugTranslit covers letters
+// with no decomposition (ł→l, ø→o, đ→d, ı→i). Every other character (spaces,
+// punctuation, digits, other scripts) is left for the caller to handle. Slug
+// builds on this, and username generation reuses it.
 func Translit(s string) string {
 	var b strings.Builder
-	for _, r := range s {
+	for _, r := range norm.NFKD.String(s) {
+		if unicode.Is(unicode.Mn, r) {
+			continue
+		}
 		if sub, ok := slugTranslit[r]; ok {
 			b.WriteString(sub)
 		} else {
