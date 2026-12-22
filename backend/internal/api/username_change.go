@@ -67,12 +67,23 @@ func usernameAvailableFor(ctx context.Context, q queryer, userID int64, handle s
 	return nil
 }
 
-// usernameCooldown refuses a self-service change within a day of the last one.
-func usernameCooldown(changedAt sql.NullString) *apiErr {
-	if changedAt.Valid && changedAt.String > time.Now().UTC().Add(-usernameChangeCooldown).Format(time.DateTime) {
-		return &apiErr{http.StatusTooManyRequests, "username_change_too_soon", "you can change your username once a day"}
+// usernameCooldownFor refuses a self-service change within a day of the last
+// one, unless handle is one of the user's own former usernames: switching back
+// (undoing a typo) reserves nothing new.
+func usernameCooldownFor(ctx context.Context, q queryer, userID int64, handle string, changedAt sql.NullString) *apiErr {
+	if !changedAt.Valid || changedAt.String <= time.Now().UTC().Add(-usernameChangeCooldown).Format(time.DateTime) {
+		return nil
 	}
-	return nil
+	var own bool
+	if err := q.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM username_aliases WHERE user_id = $1 AND LOWER(handle) = LOWER($2))`,
+		userID, handle).Scan(&own); err != nil {
+		return &apiErr{http.StatusInternalServerError, "internal", "username cooldown check failed"}
+	}
+	if own {
+		return nil
+	}
+	return &apiErr{http.StatusTooManyRequests, "username_change_too_soon", "you can change your username once a day"}
 }
 
 // changeUsernameCore renames userID to raw. withCooldown applies the per-account
@@ -103,13 +114,13 @@ func changeUsernameCore(ctx context.Context, db *sql.DB, userID int64, raw strin
 	if current == handle {
 		return current, nil
 	}
-	if withCooldown {
-		if ae := usernameCooldown(changedAt); ae != nil {
-			return "", ae
-		}
-	}
 	if ae := usernameAvailableFor(ctx, tx, userID, handle); ae != nil {
 		return "", ae
+	}
+	if withCooldown {
+		if ae := usernameCooldownFor(ctx, tx, userID, handle, changedAt); ae != nil {
+			return "", ae
+		}
 	}
 	if _, err := tx.ExecContext(ctx,
 		`DELETE FROM username_aliases WHERE user_id = $1 AND LOWER(handle) = LOWER($2)`, userID, handle); err != nil {
@@ -117,7 +128,7 @@ func changeUsernameCore(ctx context.Context, db *sql.DB, userID int64, raw strin
 	}
 	if !strings.EqualFold(current, handle) {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO username_aliases (handle, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+			`INSERT INTO username_aliases (handle, user_id) VALUES ($1, $2)`,
 			current, userID); err != nil {
 			return "", &apiErr{http.StatusInternalServerError, "internal", "keep old username failed"}
 		}
@@ -150,10 +161,15 @@ func RenameUser(ctx context.Context, db *sql.DB, userID int64, newUsername strin
 	return handle, nil
 }
 
-// ChangeMyUsername handles PATCH /api/users/me/username {username}.
+// ChangeMyUsername handles PATCH /api/users/me/username {username}. Like a
+// password change it needs a signed-in browser session: an API key or agent
+// token can't change the account's sign-in name.
 func (s *Server) ChangeMyUsername(w http.ResponseWriter, r *http.Request) {
 	u, ok := requireUser(w, r)
 	if !ok {
+		return
+	}
+	if _, ok := currentSessionID(w, r); !ok {
 		return
 	}
 	var req struct {
@@ -189,7 +205,7 @@ func (s *Server) CheckUsernameAvailable(w http.ResponseWriter, r *http.Request) 
 			`SELECT username_changed_at FROM users WHERE id = $1`, u.ID).Scan(&changedAt); err != nil {
 			ae = &apiErr{http.StatusInternalServerError, "internal", "lookup user failed"}
 		} else {
-			ae = usernameCooldown(changedAt)
+			ae = usernameCooldownFor(r.Context(), s.DB, u.ID, handle, changedAt)
 		}
 	}
 	if ae != nil {

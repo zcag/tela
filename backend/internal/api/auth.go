@@ -87,7 +87,7 @@ func (s *Server) Login(w http.ResponseWriter, r *http.Request) {
 		SELECT id, username, email, email_verified_at, password_hash, is_instance_admin
 		  FROM users
 		 WHERE (username = $1 OR email = $2
-		        OR id IN (SELECT user_id FROM username_aliases WHERE LOWER(handle) = LOWER($1)))
+		        OR id IN (SELECT user_id FROM username_aliases WHERE handle = $1))
 		   AND is_active = 1
 		 ORDER BY (username = $1 OR email = $2) DESC
 		 LIMIT 1`,

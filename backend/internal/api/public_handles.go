@@ -142,12 +142,13 @@ type handleOwner struct {
 	Bio    string
 }
 
-// resolveHandle maps a handle to its owner. User namespace wins on a collision,
-// then orgs, then usernames their owners have changed. bio is the user's bio
-// (orgs have none). ok=false when the handle matches nothing OR the lookup
-// itself failed, which every caller here renders as the same 404. The existence
-// probe (public_exists.go) must NOT conflate those (a DB error there would turn
-// a live URL into a hard 404 at the edge), so it calls lookupHandle instead.
+// resolveHandle maps a handle to its owner. An exact match wins over one that
+// differs only in case; among those, users win, then usernames their owners
+// have changed (still theirs), then orgs. bio is the user's bio (orgs have
+// none). ok=false when the handle matches nothing OR the lookup itself failed,
+// which every caller here renders as the same 404. The existence probe
+// (public_exists.go) must NOT conflate those (a DB error there would turn a
+// live URL into a hard 404 at the edge), so it calls lookupHandle instead.
 func (s *Server) resolveHandle(ctx context.Context, handle string) (handleOwner, bool) {
 	o, err := s.lookupHandle(ctx, handle)
 	return o, err == nil
@@ -156,43 +157,27 @@ func (s *Server) resolveHandle(ctx context.Context, handle string) (handleOwner,
 // lookupHandle is resolveHandle with the error kept: sql.ErrNoRows for "no such
 // handle", anything else for "we couldn't tell".
 func (s *Server) lookupHandle(ctx context.Context, handle string) (handleOwner, error) {
-	var (
-		o           = handleOwner{Kind: handleKindUser}
-		displayName string
-	)
-	err := s.DB.QueryRowContext(ctx,
-		`SELECT id, username, display_name, bio FROM users
-		  WHERE LOWER(username) = LOWER($1)
-		  ORDER BY (username = $1) DESC, id LIMIT 1`, handle).
-		Scan(&o.ID, &o.Handle, &displayName, &o.Bio)
-	if err == nil {
-		o.Name = cmp.Or(displayName, o.Handle)
-		return o, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return handleOwner{}, err
-	}
-
-	org := handleOwner{Kind: handleKindOrg}
-	err = s.DB.QueryRowContext(ctx,
-		`SELECT id, slug, name FROM orgs WHERE LOWER(slug) = LOWER($1)`, handle).
-		Scan(&org.ID, &org.Handle, &org.Name)
-	if err == nil {
-		return org, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return handleOwner{}, err
-	}
-
-	err = s.DB.QueryRowContext(ctx,
-		`SELECT u.id, u.username, u.display_name, u.bio FROM username_aliases a
-		   JOIN users u ON u.id = a.user_id
-		  WHERE LOWER(a.handle) = LOWER($1)`, handle).
-		Scan(&o.ID, &o.Handle, &displayName, &o.Bio)
+	var o handleOwner
+	var displayName, bio sql.NullString
+	err := s.DB.QueryRowContext(ctx, `
+		SELECT kind, id, handle, display_name, bio FROM (
+		  SELECT 'user' AS kind, u.id, u.username AS handle, u.display_name, u.bio,
+		         CASE WHEN u.username = $1 THEN 0 ELSE 2 END AS rank
+		    FROM users u WHERE LOWER(u.username) = LOWER($1)
+		  UNION ALL
+		  SELECT 'user', u.id, u.username, u.display_name, u.bio,
+		         CASE WHEN a.handle = $1 THEN 1 ELSE 4 END
+		    FROM username_aliases a JOIN users u ON u.id = a.user_id
+		   WHERE LOWER(a.handle) = LOWER($1)
+		  UNION ALL
+		  SELECT 'org', id, slug, name, NULL, 3 FROM orgs WHERE LOWER(slug) = LOWER($1)
+		) m ORDER BY rank, id LIMIT 1`, handle).
+		Scan(&o.Kind, &o.ID, &o.Handle, &displayName, &bio)
 	if err != nil {
 		return handleOwner{}, err
 	}
-	o.Name = cmp.Or(displayName, o.Handle)
+	o.Name = cmp.Or(displayName.String, o.Handle)
+	o.Bio = bio.String
 	return o, nil
 }
 

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -28,12 +29,20 @@ var reservedHandles = map[string]bool{
 	"reset-password": true,
 	"compare":        true, "alternatives": true, "mcp": true, "pricing": true,
 	"privacy": true, "terms": true, "support": true,
+	"ws": true, "ask": true, "atlas": true, "f": true, "setup": true,
+	"invite": true, "analytics": true, "landing": true, "og": true,
+	"index": true, "script": true, "404": true, "glama": true, "_brand": true,
 }
+
+// fileLikeHandle matches handles shaped like a file the proxy or SPA serves at
+// the root (/openapi.json, /favicon.ico, /sitemap-public.xml, ...).
+var fileLikeHandle = regexp.MustCompile(`(?i)\.(json|xml|txt|html?|ico|png|svg|js|css|webmanifest|map)$`)
 
 // reservedHandle reports whether h is a reserved top-level word that cannot be
 // used as a user/org handle.
 func reservedHandle(h string) bool {
-	return reservedHandles[strings.ToLower(strings.TrimSpace(h))]
+	h = strings.ToLower(strings.TrimSpace(h))
+	return reservedHandles[h] || fileLikeHandle.MatchString(h)
 }
 
 // usernameTaken reports whether a user owns this handle, as their username or as
@@ -47,13 +56,15 @@ func usernameTaken(ctx context.Context, q queryer, handle string) (bool, error) 
 }
 
 // newUsernameClash is the probe for a username a new account asks for: an org
-// slug, or a username another user has changed away from (still theirs). Other
-// users' current usernames are left to the INSERT's UNIQUE constraint.
+// slug, a username another user has changed away from (still theirs), or a
+// username differing only in case from an existing one (the INSERT's UNIQUE
+// constraint is case-sensitive and catches only the exact match).
 func newUsernameClash(ctx context.Context, q queryer, handle string) (bool, error) {
 	var taken bool
 	err := q.QueryRowContext(ctx, `SELECT
 		EXISTS(SELECT 1 FROM orgs WHERE LOWER(slug) = LOWER($1)) OR
-		EXISTS(SELECT 1 FROM username_aliases WHERE LOWER(handle) = LOWER($1))`, handle).Scan(&taken)
+		EXISTS(SELECT 1 FROM username_aliases WHERE LOWER(handle) = LOWER($1)) OR
+		EXISTS(SELECT 1 FROM users WHERE LOWER(username) = LOWER($1) AND username <> $1)`, handle).Scan(&taken)
 	return taken, err
 }
 

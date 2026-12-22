@@ -116,17 +116,18 @@ function AccountSection() {
   const [savedFrom, setSavedFrom] = useState<string | null>(null)
 
   const next = value.trim().replace(/^@/, '').toLowerCase()
-  const shapeError = next && next !== current ? usernameShapeError(next) : null
+  // Older usernames may have capitals; one differing only in case is no change.
+  const changed = (v: string) => v !== '' && v !== current.toLowerCase()
+  const shapeError = changed(next) ? usernameShapeError(next) : null
   const debounced = useDebouncedValue(next, 300)
   const check = useUsernameCheck(
     debounced,
-    editing && debounced !== '' && debounced !== current && usernameShapeError(debounced) == null,
+    editing && changed(debounced) && usernameShapeError(debounced) == null,
   )
   const settled = debounced === next
   const unavailable =
     settled && check.data?.available === false ? sentence(check.data.message) : null
-  const canSave =
-    next !== '' && next !== current && !shapeError && settled && check.data?.available === true
+  const canSave = changed(next) && !shapeError && settled && check.data?.available === true
 
   async function handleSave() {
     setError(null)
@@ -209,7 +210,7 @@ function AccountSection() {
             <p className="m-0 text-[length:var(--text-xs)] text-[var(--text-muted)] leading-[var(--leading-relaxed)]">
               Your old username stays yours: links to your public pages redirect, @mentions and
               poll votes still point to you, and you can still sign in with it. You can change
-              your username once a day.
+              to a new username once a day.
             </p>
             <div className="flex gap-[var(--space-2)]">
               <Button

@@ -6,7 +6,9 @@ CREATE TABLE username_aliases (
   user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at  TEXT NOT NULL DEFAULT tela_now()
 );
-CREATE UNIQUE INDEX idx_username_aliases_lower ON username_aliases (LOWER(handle));
+-- Not unique on LOWER: one legacy pair of usernames differs only in case, and
+-- both may end up here. New usernames are checked case-insensitively instead.
+CREATE INDEX idx_username_aliases_lower ON username_aliases (LOWER(handle));
 CREATE INDEX idx_username_aliases_user ON username_aliases (user_id);
 
 ALTER TABLE users ADD COLUMN username_changed_at TEXT;

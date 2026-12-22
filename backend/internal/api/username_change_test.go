@@ -213,3 +213,86 @@ func TestUsernameChange_PollsMentionsAndDeletion(t *testing.T) {
 		t.Fatalf("deleting the account should drop its former usernames, %d left", n)
 	}
 }
+
+func TestUsernameChange_UndoSkipsCooldown(t *testing.T) {
+	ts, d := newWiredServer(t)
+	seedUser(t, d, "alice", "alicepw12", false)
+	c := loginClient(t, ts, "alice", "alicepw12")
+	patch := func(name string) (int, map[string]any) {
+		return sendJSON(t, c, http.MethodPatch, ts.URL+"/api/users/me/username", `{"username":"`+name+`"}`)
+	}
+	if st, out := patch("alicce"); st != http.StatusOK {
+		t.Fatalf("first rename: %d %v", st, out)
+	}
+	if st, out := patch("alice"); st != http.StatusOK {
+		t.Fatalf("switching back to my own former username within a day: %d %v", st, out)
+	}
+	if st, out := patch("alice-x"); st != http.StatusTooManyRequests {
+		t.Fatalf("a new username within a day: %d %v, want 429", st, out)
+	}
+}
+
+func TestUsernameChange_NeedsBrowserSession(t *testing.T) {
+	t.Setenv("TELA_API_KEY_SECRET", "deadbeef00112233445566778899aabbccddeeff00112233445566778899aabb")
+	ts, d := newWiredServer(t)
+	alice := seedUser(t, d, "alice", "alicepw12", false)
+	key, _ := seedAPIKeyForUser(t, d, alice, "write", nil)
+	req, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/users/me/username", strings.NewReader(`{"username":"mallory"}`))
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	var name string
+	_ = d.QueryRow(`SELECT username FROM users WHERE id = $1`, alice).Scan(&name)
+	if resp.StatusCode != http.StatusUnauthorized || name != "alice" {
+		t.Fatalf("rename with an API key: status=%d username=%q, want 401 and unchanged", resp.StatusCode, name)
+	}
+}
+
+func TestUsernameChange_ReservedAndCaseVariants(t *testing.T) {
+	ts, d := newWiredServer(t)
+	seedUser(t, d, "alice", "alicepw12", false)
+	c := loginClient(t, ts, "alice", "alicepw12")
+	for _, name := range []string{"ws", "ask", "atlas", "openapi.json", "robots.txt", "favicon.ico"} {
+		if st, out := sendJSON(t, c, http.MethodPatch, ts.URL+"/api/users/me/username", `{"username":"`+name+`"}`); out["code"] != "handle_reserved" {
+			t.Errorf("rename to %q: %d %v, want handle_reserved", name, st, out)
+		}
+	}
+	st, out := sendJSON(t, http.DefaultClient, http.MethodPost, ts.URL+"/api/auth/register",
+		`{"email":"x@example.test","username":"Alice","password":"longenough1"}`)
+	if st != http.StatusConflict {
+		t.Errorf("signup as a case variant of an existing username: %d %v, want 409", st, out)
+	}
+}
+
+// One legacy pair of accounts differs only in case. Each keeps its own former
+// username when both rename, and an exact-case match resolves to its owner.
+func TestUsernameChange_LegacyCasePair(t *testing.T) {
+	ts, d, srv := newWiredServerOnDiskWithSrv(t)
+	upper := seedUser(t, d, "Bob", "upperpw12", false)
+	lower := seedUser(t, d, "bob", "lowerpw12", false)
+	ctx := context.Background()
+	if _, err := RenameUser(ctx, d, lower, "robert"); err != nil {
+		t.Fatal(err)
+	}
+	if o, err := srv.lookupHandle(ctx, "bob"); err != nil || o.ID != lower {
+		t.Fatalf("/bob after its owner renamed: %+v %v, want user %d", o, err, lower)
+	}
+	if o, err := srv.lookupHandle(ctx, "Bob"); err != nil || o.ID != upper {
+		t.Fatalf("/Bob: %+v %v, want user %d", o, err, upper)
+	}
+	if _, err := RenameUser(ctx, d, upper, "bobby"); err != nil {
+		t.Fatalf("second of the pair renaming: %v", err)
+	}
+	if o, _ := srv.lookupHandle(ctx, "Bob"); o.ID != upper {
+		t.Fatalf("/Bob after both renamed: %+v, want user %d", o, upper)
+	}
+	if o, _ := srv.lookupHandle(ctx, "bob"); o.ID != lower {
+		t.Fatalf("/bob after both renamed: %+v, want user %d", o, lower)
+	}
+	loginClient(t, ts, "bob", "lowerpw12")
+	loginClient(t, ts, "Bob", "upperpw12")
+}
