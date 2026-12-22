@@ -67,6 +67,14 @@ func usernameAvailableFor(ctx context.Context, q queryer, userID int64, handle s
 	return nil
 }
 
+// usernameCooldown refuses a self-service change within a day of the last one.
+func usernameCooldown(changedAt sql.NullString) *apiErr {
+	if changedAt.Valid && changedAt.String > time.Now().UTC().Add(-usernameChangeCooldown).Format(time.DateTime) {
+		return &apiErr{http.StatusTooManyRequests, "username_change_too_soon", "you can change your username once a day"}
+	}
+	return nil
+}
+
 // changeUsernameCore renames userID to raw. withCooldown applies the per-account
 // rate limit (self-service); an operator rename skips it. Returns the stored
 // username. Renaming to the current username is a no-op.
@@ -95,9 +103,10 @@ func changeUsernameCore(ctx context.Context, db *sql.DB, userID int64, raw strin
 	if current == handle {
 		return current, nil
 	}
-	if withCooldown && changedAt.Valid &&
-		changedAt.String > time.Now().UTC().Add(-usernameChangeCooldown).Format(time.DateTime) {
-		return "", &apiErr{http.StatusTooManyRequests, "username_change_too_soon", "you can change your username once a day"}
+	if withCooldown {
+		if ae := usernameCooldown(changedAt); ae != nil {
+			return "", ae
+		}
 	}
 	if ae := usernameAvailableFor(ctx, tx, userID, handle); ae != nil {
 		return "", ae
@@ -173,6 +182,15 @@ func (s *Server) CheckUsernameAvailable(w http.ResponseWriter, r *http.Request) 
 	handle, ae := normalizeNewUsername(r.URL.Query().Get("username"))
 	if ae == nil {
 		ae = usernameAvailableFor(r.Context(), s.DB, u.ID, handle)
+	}
+	if ae == nil {
+		var changedAt sql.NullString
+		if err := s.DB.QueryRowContext(r.Context(),
+			`SELECT username_changed_at FROM users WHERE id = $1`, u.ID).Scan(&changedAt); err != nil {
+			ae = &apiErr{http.StatusInternalServerError, "internal", "lookup user failed"}
+		} else {
+			ae = usernameCooldown(changedAt)
+		}
 	}
 	if ae != nil {
 		if ae.Status >= 500 {

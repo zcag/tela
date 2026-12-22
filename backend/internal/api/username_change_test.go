@@ -63,6 +63,9 @@ func TestUsernameChange_OldNameKeepsWorking(t *testing.T) {
 	loginClient(t, ts, "alice", "alicepw12")
 	loginClient(t, ts, "alice.l", "alicepw12")
 
+	if _, chk := sendJSON(t, c, http.MethodGet, ts.URL+"/api/users/me/username/check?username=alice-x", ""); chk["code"] != "username_change_too_soon" {
+		t.Fatalf("check within a day of a change = %v, want username_change_too_soon", chk)
+	}
 	if st, out := sendJSON(t, c, http.MethodPatch, ts.URL+"/api/users/me/username", `{"username":"alice-x"}`); st != http.StatusTooManyRequests ||
 		out["code"] != "username_change_too_soon" {
 		t.Fatalf("second rename within a day: status=%d body=%v", st, out)

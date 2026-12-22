@@ -101,6 +101,11 @@ function usernameShapeError(v: string): string | null {
   return null
 }
 
+// The API's messages are lowercase fragments ("that username is taken").
+function sentence(msg: string): string {
+  return msg ? `${msg[0].toUpperCase()}${msg.slice(1)}.` : msg
+}
+
 function AccountSection() {
   const me = useMe()
   const change = useChangeUsername()
@@ -118,7 +123,8 @@ function AccountSection() {
     editing && debounced !== '' && debounced !== current && usernameShapeError(debounced) == null,
   )
   const settled = debounced === next
-  const unavailable = settled && check.data?.available === false ? check.data.message : null
+  const unavailable =
+    settled && check.data?.available === false ? sentence(check.data.message) : null
   const canSave =
     next !== '' && next !== current && !shapeError && settled && check.data?.available === true
 
@@ -131,7 +137,7 @@ function AccountSection() {
       setEditing(false)
       setValue('')
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Something went wrong. Try again.')
+      setError(err instanceof ApiError ? sentence(err.message) : 'Something went wrong. Try again.')
     }
   }
 
@@ -178,7 +184,7 @@ function AccountSection() {
               autoCorrect="off"
               spellCheck={false}
               onChange={(e) => {
-                setValue(e.target.value.slice(0, MAX_USERNAME_LEN + 1))
+                setValue(e.target.value.toLowerCase().slice(0, MAX_USERNAME_LEN + 1))
                 setError(null)
               }}
               onKeyDown={(e) => {
