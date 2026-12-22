@@ -126,9 +126,11 @@ func changeUsernameCore(ctx context.Context, db *sql.DB, userID int64, raw strin
 		`DELETE FROM username_aliases WHERE user_id = $1 AND LOWER(handle) = LOWER($2)`, userID, handle); err != nil {
 		return "", &apiErr{http.StatusInternalServerError, "internal", "reclaim username failed"}
 	}
+	// An exact-case alias row belongs to whoever gave the name up first; if
+	// that is someone else (a signup that raced their rename), it stays theirs.
 	if !strings.EqualFold(current, handle) {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO username_aliases (handle, user_id) VALUES ($1, $2)`,
+			`INSERT INTO username_aliases (handle, user_id) VALUES ($1, $2) ON CONFLICT (handle) DO NOTHING`,
 			current, userID); err != nil {
 			return "", &apiErr{http.StatusInternalServerError, "internal", "keep old username failed"}
 		}

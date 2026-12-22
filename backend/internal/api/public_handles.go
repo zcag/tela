@@ -142,9 +142,9 @@ type handleOwner struct {
 	Bio    string
 }
 
-// resolveHandle maps a handle to its owner. An exact match wins over one that
-// differs only in case; among those, users win, then usernames their owners
-// have changed (still theirs), then orgs. bio is the user's bio (orgs have
+// resolveHandle maps a handle to its owner, in this order: a username matching
+// exactly, a former username matching exactly, a username differing only in
+// case, an org slug (any case), a former username differing only in case. bio is the user's bio (orgs have
 // none). ok=false when the handle matches nothing OR the lookup itself failed,
 // which every caller here renders as the same 404. The existence probe
 // (public_exists.go) must NOT conflate those (a DB error there would turn a
