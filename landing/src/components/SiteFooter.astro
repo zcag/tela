@@ -37,7 +37,7 @@ const year = 2026;
     </nav>
   </div>
   <div class="base">
-    <span>© {year} tela</span>
+    <span>© {year} tela, by <a href="https://cagdas.io" rel="author">Çağdaş Salur</a></span>
     <span class="ms">tela is Latin for woven cloth.</span>
   </div>
 </footer>
@@ -79,6 +79,8 @@ const year = 2026;
     color: var(--fg-faint);
     font-size: var(--text-xs);
   }
+  .base a { color: inherit; }
+  .base a:hover { color: var(--fg); }
   .ms { font-family: var(--font-mono); }
   @media (min-width: 760px) {
     .inner { grid-template-columns: 1.3fr 1fr; align-items: start; }
