@@ -10,6 +10,7 @@ import {
 } from 'react'
 import {
   Link,
+  useBlocker,
   useLocation,
   useNavigate,
   useParams,
@@ -112,7 +113,7 @@ const PageLintNotice = lazy(() =>
   import('./PageLintNotice').then((m) => ({ default: m.PageLintNotice })),
 )
 import {
-  fetchFreshPage,
+  fetchPageSource,
   prefetchPage,
   useAllPages,
   useCreatePage,
@@ -1681,13 +1682,40 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
   // Milkdown. It writes AROUND the collab session (Milkdown is unmounted), so it
   // saves explicitly (blur / Mod-s / leaving the mode), never per keystroke:
   // every save sends base_version (409 if anyone else saved meanwhile) and
-  // reset_collab, which reloads live editors onto the new body.
+  // reset_collab, which reloads live editors onto the new body. Its text is the
+  // page's properties block plus the body (`source`), so it has its own buffer;
+  // `body` stays the last saved body until the mode is left.
   const [sourceMode, setSourceMode] = useState(false)
+  const [source, setSource] = useState('')
+  const sourceRef = useRef('')
+  const savedSourceRef = useRef('')
   const marginOn =
     roleResolved && !isViewer && !isDraftMode && !sourceMode && !isDeck && marginFits && !marginHidden && editorDom != null && me.data != null
   const [sourceConflict, setSourceConflict] = useState(false)
+  // Why the server refused the text (its properties block doesn't parse).
+  const [sourceRejected, setSourceRejected] = useState<string | null>(null)
+  const sourceRejectedRef = useRef<HTMLDivElement>(null)
   // Version of the last body this editor read or wrote; source saves send it.
   const versionRef = useRef(page.version)
+
+  // Latest body, readable from onBlur, which is wired into Milkdown's listener
+  // once at mount and would otherwise close over a stale value.
+  const bodyRef = useRef(body)
+
+  const applySaved = useCallback((updated: Page, savedSource?: string) => {
+    lastSavedRef.current = { title: updated.title, body: updated.body }
+    versionRef.current = updated.version
+    if (savedSource !== undefined) {
+      savedSourceRef.current = savedSource
+      bodyRef.current = updated.body
+      setBody(updated.body)
+      setSourceRejected(null)
+      // `deck: true` or `sheet: true` typed as a property: that page type has
+      // its own editor and no source mode.
+      if (updated.props?.deck === true || updated.props?.sheet === true) setSourceMode(false)
+    }
+    setStatus('saved')
+  }, [])
 
   const save = useCallback(
     async (patch: Omit<UpdatePageInput, 'props' | 'status'>): Promise<boolean> => {
@@ -1699,13 +1727,16 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
       setStatus('saving')
       try {
         const updated = await updatePage.mutateAsync({ id: page.id, ...patch })
-        lastSavedRef.current = { title: updated.title, body: updated.body }
-        versionRef.current = updated.version
-        setStatus('saved')
+        applySaved(updated, patch.source)
         return true
       } catch (err) {
         if (err instanceof ApiError && err.code === 'version_conflict') {
           setSourceConflict(true)
+          setStatus('error')
+          return false
+        }
+        if (err instanceof ApiError && err.code === 'invalid_frontmatter') {
+          setSourceRejected(err.message)
           setStatus('error')
           return false
         }
@@ -1721,11 +1752,7 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
                 id: page.id,
                 ...patch,
               })
-              lastSavedRef.current = {
-                title: updated.title,
-                body: updated.body,
-              }
-              setStatus('saved')
+              applySaved(updated, patch.source)
             } catch {
               setStatus('error')
             }
@@ -1736,7 +1763,7 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
         return false
       }
     },
-    [page.id, updatePage],
+    [page.id, updatePage, applySaved],
   )
 
   const handleTitleBlur = useCallback(() => {
@@ -1752,12 +1779,6 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
     }
     void save({ title: trimmed })
   }, [title, save, isDraftMode])
-
-  // Latest body, readable from onBlur — which is wired into Milkdown's
-  // listener once at mount and would otherwise close over a stale value.
-  // Updated in the change handler (the only body writer outside draft
-  // seeding, where blur-save is suppressed anyway), not during render.
-  const bodyRef = useRef(body)
 
   // Debounced body auto-save: schedule a save 500ms after the last keystroke;
   // blur cancels the timer and fires immediately if there's a pending change.
@@ -1803,15 +1824,19 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
     stripDraftParam()
   }, [stripDraftParam])
 
-  // Start from the server's current body + version, not the local buffer: in a
+  // Start from the server's current text + version, not the local buffer: in a
   // collab session another peer may be the one saving.
   const loadSource = useCallback(async () => {
-    const fresh = await fetchFreshPage(qc, page.id)
+    const { page: fresh, source: text } = await fetchPageSource(qc, page.id)
+    sourceRef.current = text
+    savedSourceRef.current = text
+    setSource(text)
     bodyRef.current = fresh.body
     setBody(fresh.body)
     lastSavedRef.current = { title: lastSavedRef.current.title, body: fresh.body }
     versionRef.current = fresh.version
     setSourceConflict(false)
+    setSourceRejected(null)
     setStatus('idle')
   }, [qc, page.id])
 
@@ -1824,10 +1849,13 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
     (overwrite = false): Promise<boolean> => {
       const run = async () => {
         await sourceSaveRef.current
-        if (bodyRef.current === lastSavedRef.current.body) return true
+        if (sourceRef.current === savedSourceRef.current) {
+          setSourceRejected(null)
+          return true
+        }
         if (sourceConflict && !overwrite) return false
         const ok = await save({
-          body: bodyRef.current,
+          source: sourceRef.current,
           base_version: overwrite ? undefined : versionRef.current,
           reset_collab: true,
         })
@@ -1848,19 +1876,25 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
     setSourceMode(true)
   }, [cancelPendingSave, save, loadSource])
 
-  const exitSource = useCallback(async () => {
-    if (await saveSource()) setSourceMode(false)
+  // Save on the way out of source mode; when that fails, show why.
+  const flushSource = useCallback(async () => {
+    const ok = await saveSource()
+    if (!ok) sourceRejectedRef.current?.scrollIntoView({ block: 'nearest' })
+    return ok
   }, [saveSource])
 
-  // Unsaved source text is lost on unload (nothing autosaves it), so ask first.
-  // page.body is the last saved/loaded body: both paths write the query cache.
-  const sourceDirty = sourceMode && body !== page.body
-  useEffect(() => {
-    if (!sourceDirty) return
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [sourceDirty])
+  const exitSource = useCallback(async () => {
+    if (await flushSource()) setSourceMode(false)
+  }, [flushSource])
+
+  // Source text that can't be saved is lost when the page goes, so save first
+  // and ask only if that fails. A closing tab can't wait for a save.
+  useBlocker({
+    disabled: !sourceMode,
+    shouldBlockFn: async () =>
+      !(await flushSource()) && !window.confirm('Your Markdown changes are not saved. Leave and lose them?'),
+    enableBeforeUnload: () => sourceRef.current !== savedSourceRef.current,
+  })
 
   // autoFocus rule: empty title → focus title; non-empty → focus body.
   const titleAutoFocus = page.title.length === 0
@@ -1905,6 +1939,9 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
             </>
           ) : (
             <>
+              {/* First, so appearing can't push a button out from under the click
+                  whose blur started the save. */}
+              <SaveIndicator status={status} />
               {isSheet ? (
                 <SheetExportMenu body={body} title={title} activeSheet={activeSheet} />
               ) : null}
@@ -1914,7 +1951,7 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
                   type="button"
                   variant="secondary"
                   size="sm"
-                  onClick={() => void (sourceMode ? saveSource() : Promise.resolve(true)).then((ok) => ok && exitEdit())}
+                  onClick={() => void (sourceMode ? flushSource() : Promise.resolve(true)).then((ok) => ok && exitEdit())}
                   className="h-[var(--space-8)] px-[var(--space-3)]"
                 >
                   Done
@@ -1950,7 +1987,6 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
                 </Button>
               ) : null}
               <PresenceAvatars awareness={provider?.awareness ?? null} />
-              <SaveIndicator status={status} />
               {/* Frequent actions stay on the bar; the rest live in the "•••"
                   menu (PageActionsMenu) to keep the header uncluttered. Below md
                   the whole strip folds into that menu — see the read header. */}
@@ -2120,6 +2156,26 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
           </div>
         ) : null}
 
+        {sourceMode && sourceRejected ? (
+          <div
+            ref={sourceRejectedRef}
+            role="alert"
+            className={cn(
+              'flex flex-wrap items-center gap-[var(--space-2)]',
+              'bg-[var(--surface-2)] border border-[var(--border-subtle)]',
+              'rounded-[var(--radius-sm)]',
+              'px-[var(--space-3)] py-[var(--space-2)]',
+              'text-[length:var(--text-sm)] text-[var(--text-muted)]',
+            )}
+          >
+            <TriangleAlert aria-hidden width={14} height={14} className="text-[var(--warning)]" />
+            <span className="min-w-0 flex-1">Not saved. {sourceRejected}</span>
+            <Button type="button" variant="ghost" size="sm" onClick={() => void loadSource()}>
+              Discard my changes
+            </Button>
+          </div>
+        ) : null}
+
         <textarea
           ref={titleRef}
           rows={1}
@@ -2217,11 +2273,12 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
           )
         ) : sourceMode ? (
           <Suspense fallback={<EditorFallback />}>
+            <PageLintNotice body={source} pageId={page.id} source show="properties" />
             <MarkdownSourceEditor
-              value={body}
+              value={source}
               onChange={(next) => {
-                bodyRef.current = next
-                setBody(next)
+                sourceRef.current = next
+                setSource(next)
               }}
               onBlur={() => void saveSource()}
               onSave={() => void saveSource()}
@@ -2264,7 +2321,7 @@ function PageEditor({ page, spaceId, draftRevId, onDeleted, isDeck, isSheet, scr
             render would differ from what's written. */}
         {!isDeck && !isSheet && !isViewer ? (
           <Suspense fallback={null}>
-            <PageLintNotice body={body} pageId={page.id} />
+            <PageLintNotice body={sourceMode ? source : body} pageId={page.id} source={sourceMode} />
           </Suspense>
         ) : null}
 

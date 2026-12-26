@@ -198,7 +198,12 @@ Three, because the deck work established that shipping fewer leaves a hole:
    fixing it is one edit away.
 3. **`POST /api/pages/{id}/lint` + the editor panel** — the human's signal.
    Without it, a browser author would be the only party with none. The panel
-   renders nothing when the page is clean.
+   renders nothing when the page is clean. In the Markdown view it sends
+   `?source=1`: the text then starts with the properties block, line numbers are
+   that text's, and one more rule applies, `reserved-property` (names tela owns,
+   like `date` or `url`, are dropped on save). It shows above the text, next to
+   the block. It has no agent counterpart: agents send props as a field whose
+   description says which names are ignored.
 
 **Nothing is gated.** Unlike `deckWriteGate`, no write is ever rejected: a page is
 prose, the markdown is stored verbatim regardless, and refusing a save over an

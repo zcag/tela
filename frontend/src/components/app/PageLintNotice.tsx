@@ -29,13 +29,21 @@ const MAX_ISSUES = 5
 // advisory by design. The same report an agent gets from `lint_page`: without
 // this, a human authoring in the browser would be the only party with no signal
 // at all, which is exactly the gap the deck editor had to close after the fact.
+//
+// `source` says body is markdown source mode's text, properties block included.
+// Findings about that block (`show="properties"`) render apart from the rest, so
+// they can sit next to it on a long page; both share one request.
 export function PageLintNotice({
   body,
   pageId,
+  source = false,
+  show = 'content',
   className,
 }: {
   body: string
   pageId: number
+  source?: boolean
+  show?: 'content' | 'properties'
   className?: string
 }) {
   const [debounced, setDebounced] = useState(body)
@@ -45,9 +53,9 @@ export function PageLintNotice({
   }, [body])
 
   const { data } = useQuery({
-    queryKey: ['page-lint-draft', pageId, debounced],
+    queryKey: ['page-lint-draft', pageId, source, debounced],
     queryFn: () =>
-      api<PageLint>(`/api/pages/${pageId}/lint`, {
+      api<PageLint>(`/api/pages/${pageId}/lint${source ? '?source=1' : ''}`, {
         method: 'POST',
         body: debounced,
         headers: { 'Content-Type': 'text/markdown' },
@@ -58,23 +66,23 @@ export function PageLintNotice({
     retry: false, // a failure silently drops the advisory; it never blocks authoring
   })
 
-  const issues = data?.issues ?? []
+  const issues = (data?.issues ?? []).filter((x) => (x.rule === 'reserved-property') === (show === 'properties'))
   if (!issues.length) return null
 
   return (
     <aside
       className={cn('flex flex-col gap-[1px]', className)}
-      aria-label="Rendering issues"
+      aria-label={show === 'properties' ? 'Property issues' : 'Rendering issues'}
     >
-      <p className="px-[var(--space-1)] text-[var(--text-xs)] uppercase tracking-wide text-[var(--text-muted)]">
-        Renders differently than written
+      <p className="px-[var(--space-1)] text-[length:var(--text-xs)] uppercase tracking-wide text-[var(--text-muted)]">
+        {show === 'properties' ? 'Properties' : 'Renders differently than written'}
       </p>
       <ul className="flex flex-col gap-[1px]">
         {issues.slice(0, MAX_ISSUES).map((x) => (
           <li
             key={`${x.rule}-${x.line}`}
             className={cn(
-              'flex items-start gap-[var(--space-2)] rounded-[var(--radius-sm)] p-[var(--space-2)] text-[var(--text-xs)]',
+              'flex items-start gap-[var(--space-2)] rounded-[var(--radius-sm)] p-[var(--space-2)] text-[length:var(--text-xs)]',
               x.level === 'error'
                 ? 'bg-[var(--accent-negative-soft)] text-[var(--accent-negative-fg)]'
                 : 'bg-[var(--accent-warning-soft)] text-[var(--accent-warning-fg)]',
@@ -88,13 +96,13 @@ export function PageLintNotice({
             {/* Messages carry the full fix instructions (they're written for
                 agents too); clamp so a long one can't dominate the editor. */}
             <span className="line-clamp-4 min-w-0" title={x.message}>
-              <span className="font-medium tabular-nums">Line {x.line}: </span>
+              {show === 'content' ? <span className="font-medium tabular-nums">Line {x.line}: </span> : null}
               {x.message}
             </span>
           </li>
         ))}
         {issues.length > MAX_ISSUES ? (
-          <li className="px-[var(--space-2)] pt-[var(--space-1)] text-[var(--text-xs)] text-[var(--text-muted)]">
+          <li className="px-[var(--space-2)] pt-[var(--space-1)] text-[length:var(--text-xs)] text-[var(--text-muted)]">
             +{issues.length - MAX_ISSUES} more
           </li>
         ) : null}

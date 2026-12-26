@@ -6,19 +6,21 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu'
 
-// formatScalar renders a single non-container value for display.
-function formatScalar(v: unknown): string {
-  if (typeof v === 'boolean') return v ? 'true' : 'false'
-  return String(v)
+function isNested(v: unknown): boolean {
+  return Array.isArray(v) ? v.some((x) => typeof x === 'object' && x !== null) : typeof v === 'object' && v !== null
 }
 
-// formatPropValue flattens any frontmatter value to a readable string. Scalars
-// pass through; arrays join with commas; objects fall back to compact JSON.
-function formatPropValue(v: unknown): string {
-  if (v === null || v === undefined) return '—'
-  if (Array.isArray(v)) return v.map(formatScalar).join(', ')
-  if (typeof v === 'object') return JSON.stringify(v)
-  return formatScalar(v)
+// Scalars and lists of scalars read as text; anything deeper as indented JSON.
+function PropValue({ value }: { value: unknown }) {
+  if (value === null || value === undefined) return '-'
+  if (isNested(value)) {
+    return (
+      <pre className="m-0 whitespace-pre-wrap break-words font-[family-name:var(--font-mono)]">
+        {JSON.stringify(value, null, 2)}
+      </pre>
+    )
+  }
+  return Array.isArray(value) ? value.join(', ') : String(value)
 }
 
 export interface PagePropertiesProps {
@@ -30,8 +32,8 @@ export interface PagePropertiesProps {
  * PageProperties — read-only frontmatter properties, surfaced as a single quiet
  * header icon that opens the key/value list in a popover. Renders nothing when a
  * page has no properties, so it never adds chrome to a page without metadata.
- * (Reuses the owned DropdownMenu primitive as the popover; editing is a
- * deliberate follow-up.)
+ * (Reuses the owned DropdownMenu primitive as the popover.) They are edited in
+ * the page's Markdown view, as the block at the top.
  */
 export function PageProperties({ props }: PagePropertiesProps) {
   const entries = props ? Object.entries(props) : []
@@ -52,7 +54,7 @@ export function PageProperties({ props }: PagePropertiesProps) {
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        className="min-w-[16rem] max-w-[22rem] p-[var(--space-3)]"
+        className="max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[16rem] max-w-[22rem] overflow-y-auto p-[var(--space-3)]"
       >
         <dl className="m-0 grid grid-cols-[minmax(0,8rem)_1fr] gap-x-[var(--space-3)] gap-y-[var(--space-1)]">
           {entries.map(([key, value]) => (
@@ -61,7 +63,7 @@ export function PageProperties({ props }: PagePropertiesProps) {
                 {key}
               </dt>
               <dd className="m-0 min-w-0 break-words text-[length:var(--text-xs)] text-[var(--text-primary)] font-[family-name:var(--font-sans)]">
-                {formatPropValue(value)}
+                <PropValue value={value} />
               </dd>
             </div>
           ))}

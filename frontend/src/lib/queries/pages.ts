@@ -235,10 +235,12 @@ export function prefetchPage(qc: QueryClient, id: number): void {
   })
 }
 
-// Fetch the page now, ignoring staleTime, and store it: for a caller that must
-// start from the server's current body and version (markdown source mode).
-export function fetchFreshPage(qc: QueryClient, id: number) {
-  return qc.fetchQuery({ queryKey: pageKeys.detail(id), queryFn: () => fetchPageDetail(id), staleTime: 0 })
+// The page as one text (properties block + body) for markdown source mode, with
+// the server's current page it was rendered from, which also goes in the cache.
+export async function fetchPageSource(qc: QueryClient, id: number) {
+  const res = await api<{ page: Page; source: string }>(`/api/pages/${id}/source`)
+  qc.setQueryData<Page>(pageKeys.detail(id), (prev) => (prev ? { ...prev, ...res.page } : res.page))
+  return res
 }
 
 function makeOptimisticTreeNode(input: CreatePageInput, tempId: number): PageTreeNode {

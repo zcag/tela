@@ -22,6 +22,20 @@ export const Mixed: Story = {
   },
 }
 
+export const Nested: Story = {
+  args: {
+    props: {
+      type: 'Wiki',
+      sources: [
+        { id: 'spec', url: 'https://example.com/spec' },
+        { id: 'notes', tags: ['a', 'b'] },
+      ],
+      matrix: [[1, 2], [3]],
+      reviewed: null,
+    },
+  },
+}
+
 export const SingleScalar: Story = {
   args: { props: { status: 'imported' } },
 }

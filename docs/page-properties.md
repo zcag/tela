@@ -1,15 +1,19 @@
-# Page properties / frontmatter (design notes — not yet built)
+# Page properties / frontmatter
 
-Status: **design only.** Today frontmatter is *destroyed* on import — `mdimport.
-StripFrontmatter` pulls a single `title:` out of a leading YAML block via regex
-and silently drops everything else (the comment in `frontmatter.go` says so).
-There is no place to store page metadata, no round-trip out, and the only
-markdown egress is MCP `get_page`/`fetch` (no `.md` export endpoint exists).
+Status: storage, import, MCP, export and editing are built; the rest of Phase 3
+(a properties panel, tags as a feature, search over values) is not. The sections
+below are the original design and still describe the rules. What was added since:
 
-This doc specifies turning frontmatter into a first-class **page-properties**
-system: a single source of truth for page metadata that import/sync populates
-automatically and that agents, search, and the graph can query — without
-violating the `pages.body` "canonical markdown forever" rule.
+- **Editing.** The page editor's Markdown view shows the props as a `---` block
+  above the body and saves the two as one text (`pagemd/source.go`,
+  `GET /api/pages/{id}/source`, `PATCH` `source`). There the block is the full
+  set, so what's removed from it is removed from the page.
+- **Reserved keys are not silent there.** The drop rule stands, but the view
+  warns about each one (`reserved-property`, see `page-lint.md`). Import, sync
+  and MCP still drop them quietly, because files carry tela's own `id`, `title`
+  and dates on every round trip.
+- **Nested values** (lists of objects, objects) are stored, exported and editable
+  like any other, and shown as JSON in the properties popover.
 
 ## Goals
 

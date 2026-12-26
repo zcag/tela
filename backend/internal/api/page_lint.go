@@ -14,6 +14,7 @@ import (
 
 	"github.com/zcag/tela/backend/internal/models"
 	"github.com/zcag/tela/backend/internal/pagelint"
+	"github.com/zcag/tela/backend/internal/pagemd"
 )
 
 // Page lint — the ordinary-page analogue of lint_deck.
@@ -318,8 +319,56 @@ func (s *Server) PostPageLint(w http.ResponseWriter, r *http.Request) {
 	if len(draft) > 0 {
 		body = string(draft)
 	}
+	var out pageLintOut
+	if r.URL.Query().Get("source") == "1" {
+		out = s.lintSource(r.Context(), p, body)
+	} else {
+		out = s.lintPage(r.Context(), p, body)
+	}
 	noStore(w)
-	writeJSON(w, http.StatusOK, forHumans(s.lintPage(r.Context(), p, body)))
+	writeJSON(w, http.StatusOK, forHumans(out))
+}
+
+// lintSource lints a Markdown-view text (properties block + body), with line
+// numbers of that text. A block that doesn't parse gets no finding: the save
+// itself refuses it and says why.
+func (s *Server) lintSource(ctx context.Context, p models.Page, text string) pageLintOut {
+	d, err := pagemd.DecodeSource(text)
+	if err != nil {
+		return pageLintOut{OK: true, Issues: []pageLintIssue{}}
+	}
+	out := s.lintPage(ctx, p, d.Body)
+	for i := range out.Issues {
+		out.Issues[i].Line += d.BodyLine
+	}
+	if msg := reservedPropsMessage(d.Reserved); msg != "" {
+		out.Issues = append([]pageLintIssue{{1, pagelint.LevelWarning, "reserved-property", msg}}, out.Issues...)
+	}
+	return out
+}
+
+// reservedPropsMessage is one finding for all of them: text pasted from a tela
+// export or another wiki brings half a dozen at once.
+func reservedPropsMessage(keys []string) string {
+	var names []string
+	title := false
+	for _, k := range keys {
+		if strings.EqualFold(k, "title") {
+			title = true
+			continue
+		}
+		names = append(names, "`"+k+"`")
+	}
+	var parts []string
+	if len(names) == 1 {
+		parts = append(parts, names[0]+" is a name tela uses itself, so it won't be saved. Use a different name to keep it.")
+	} else if len(names) > 1 {
+		parts = append(parts, strings.Join(names, ", ")+" are names tela uses itself, so they won't be saved. Use different names to keep them.")
+	}
+	if title {
+		parts = append(parts, "`title` won't be saved here: change the title in the field above the text.")
+	}
+	return strings.Join(parts, " ")
 }
 
 // forHumans drops the findings the app already shows in the page itself and

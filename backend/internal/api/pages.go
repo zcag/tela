@@ -49,6 +49,29 @@ type pageUpdateRequest struct {
 	// collab session (the editor's markdown source mode). Like an agent write,
 	// it drops the Yjs overlay so live editors re-seed from the new body.
 	ResetCollab bool `json:"reset_collab"`
+	// Source is the Markdown view's text (pagemd.EncodeSource): props and body
+	// as one document. It replaces both, so removing a property's line, or the
+	// whole block, removes it from the page. Excludes Body and Props.
+	Source *string `json:"source"`
+	// bodyIsDecoded says frontmatter was already split off Body, so whatever
+	// starts it now is content.
+	bodyIsDecoded bool
+}
+
+// applySource turns Source into the Body and Props it stands for.
+func (req *pageUpdateRequest) applySource() *apiErr {
+	if req.Source == nil {
+		return nil
+	}
+	if req.Body != nil || req.Props != nil {
+		return &apiErr{http.StatusBadRequest, "invalid_source", "source already holds the body and props; send it without them"}
+	}
+	d, err := pagemd.DecodeSource(*req.Source)
+	if err != nil {
+		return &apiErr{http.StatusBadRequest, "invalid_frontmatter", err.Error()}
+	}
+	req.Body, req.Props, req.bodyIsDecoded = &d.Body, d.Props, true
+	return nil
 }
 
 const (
@@ -660,6 +683,31 @@ func (s *Server) getPageCore(ctx context.Context, u *auth.User, k *auth.APIKey, 
 	return p, nil
 }
 
+// GetPageSource (GET /api/pages/{id}/source): the page plus the text the
+// editor's Markdown view edits, from one read so text and version match.
+// PATCH takes it back as `source`.
+func (s *Server) GetPageSource(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requirePageRead(w, r)
+	if !ok {
+		return
+	}
+	if ae := sourceKind(p); ae != nil {
+		writeError(w, ae.Status, ae.Code, ae.Message)
+		return
+	}
+	noStore(w)
+	writeJSON(w, http.StatusOK, map[string]any{"page": p, "source": pagemd.EncodeSource(p.Body, p.Props)})
+}
+
+// sourceKind refuses the verbatim-body page types: a deck's leading `---` is
+// Slidev headmatter, so splitting it into props would break the deck.
+func sourceKind(p models.Page) *apiErr {
+	if isDeckBag(p.Props) || isSheetBag(p.Props) {
+		return &apiErr{http.StatusBadRequest, "invalid_source", "a deck or sheet has no Markdown source view; edit its body"}
+	}
+	return nil
+}
+
 // publicReaderFallbackPath returns the no-login reader route for pageID when a
 // membership denial should redirect rather than dead-end: the caller holds no
 // space_access, but the space is published public, so the identical content
@@ -801,7 +849,7 @@ func applyUpdateTx(ctx context.Context, tx *sql.Tx, id int64, req pageUpdateRequ
 			verbatim = pageIsDeckTx(ctx, tx, id) || pageIsSheetTx(ctx, tx, id)
 		}
 		stripped, _, bp := pagemd.Decode(*req.Body)
-		if verbatim || isDeckBag(bp) || isSheetBag(bp) {
+		if verbatim || req.bodyIsDecoded || isDeckBag(bp) || isSheetBag(bp) {
 			bodyStripped = *req.Body // verbatim — preserve deck headmatter / defter tables
 		} else {
 			bodyStripped = stripped
@@ -896,6 +944,9 @@ func (s *Server) afterPageWrite(ctx context.Context, existing, p models.Page, bo
 // the MCP update_page tool: patch title and/or body under editor+ membership,
 // re-sync wikilinks when the body changes, and snapshot a revision after commit.
 func (s *Server) updatePageCore(ctx context.Context, u *auth.User, k *auth.APIKey, id int64, req pageUpdateRequest, agentWrite bool) (models.Page, *apiErr) {
+	if ae := req.applySource(); ae != nil {
+		return models.Page{}, ae
+	}
 	if ae := validateUpdateReq(req); ae != nil {
 		return models.Page{}, ae
 	}
@@ -919,6 +970,16 @@ func (s *Server) updatePageCore(ctx context.Context, u *auth.User, k *auth.APIKe
 	if req.BaseVersion != nil {
 		if ae := checkBaseVersionTx(ctx, tx, id, *req.BaseVersion); ae != nil {
 			return models.Page{}, ae
+		}
+	}
+	if req.Source != nil {
+		if ae := sourceKind(existing); ae != nil {
+			return models.Page{}, ae
+		}
+		// Untouched props stay as stored: a number too big for a float64 would
+		// come back from the text rounded.
+		if propsEqual(req.Props, existing.Props) {
+			req.Props = nil
 		}
 	}
 	// Lint-gate agent rewrites of a deck body (see createPageCore). A deck stores

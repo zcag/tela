@@ -287,6 +287,9 @@ export interface UpdatePageInput {
   // theme. Reserved keys are ignored server-side.
   props?: Record<string, unknown>
   status?: 'draft' | 'published'
+  // Properties and body as one text, from GET /api/pages/{id}/source. Replaces
+  // both, so it's sent without `body` and `props`.
+  source?: string
   // Refuse the write (409 version_conflict) if the page moved past this version.
   base_version?: number
   // The body was edited outside the live collab session: live editors reload.

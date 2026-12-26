@@ -179,6 +179,7 @@ func registerRoutes(srv *Server, mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/pages", srv.CreatePage)
 	mux.HandleFunc("GET /api/pages/{id}", srv.GetPage)
 	mux.HandleFunc("POST /api/pages/{id}/view", srv.RecordPageView)
+	mux.HandleFunc("GET /api/pages/{id}/source", srv.GetPageSource)
 	mux.HandleFunc("PATCH /api/pages/{id}", srv.UpdatePage)
 	mux.HandleFunc("DELETE /api/pages/{id}", srv.DeletePage)
 	mux.HandleFunc("POST /api/pages/{id}/restore", srv.RestorePage)

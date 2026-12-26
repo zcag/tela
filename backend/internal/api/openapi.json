@@ -886,7 +886,8 @@
                   "props": { "$ref": "#/components/schemas/PageProps" },
                   "status": { "type": "string", "enum": ["draft", "published"], "description": "A `draft` is labelled in the app and never served on public spaces or share links until published." },
                   "base_version": { "type": "integer", "format": "int64", "description": "The page `version` you last read. If the page has changed since, the write is refused with `409 version_conflict` instead of overwriting that edit. Omit for last-write-wins." },
-                  "reset_collab": { "type": "boolean", "description": "Set when the body was edited outside the page's live collaborative session (e.g. as raw markdown). Anyone with the page open in the editor reloads it from the new body." }
+                  "reset_collab": { "type": "boolean", "description": "Set when the body was edited outside the page's live collaborative session (e.g. as raw markdown). Anyone with the page open in the editor reloads it from the new body." },
+                  "source": { "type": "string", "description": "Properties and body as one text, as returned by `GET /api/pages/{id}/source`. Replaces both: a property missing from the `---` block is removed. Send it without `body` and `props`. Not for decks or sheets." }
                 }
               }
             }
@@ -895,7 +896,7 @@
         "responses": {
           "200": { "$ref": "#/components/responses/PageEnvelope" },
           "400": {
-            "description": "`invalid_json`, `no_fields`, `invalid_title`, or `invalid_status`.",
+            "description": "`invalid_json`, `no_fields`, `invalid_title`, `invalid_status`, `invalid_source`, or `invalid_frontmatter` (the properties block in `source` doesn't parse; nothing is saved).",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
           },
           "403": { "$ref": "#/components/responses/ForbiddenOrMissingPage" },
@@ -993,6 +994,38 @@
             }
           },
           "400": { "$ref": "#/components/responses/InvalidId" },
+          "403": { "$ref": "#/components/responses/ForbiddenOrMissingPage" },
+          "500": { "$ref": "#/components/responses/Internal" }
+        }
+      }
+    },
+    "/api/pages/{id}/source": {
+      "parameters": [{ "$ref": "#/components/parameters/PathId" }],
+      "get": {
+        "tags": ["pages"],
+        "operationId": "getPageSource",
+        "summary": "Get a page as one editable text",
+        "description": "The page's properties as a leading `---` YAML block, then its body. Without properties it is just the body. Edit it and send it back as `source` on `PATCH /api/pages/{id}`. For a file to keep, use `/md`, which also carries the id, title and dates.",
+        "responses": {
+          "200": {
+            "description": "The page and its source text.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["page", "source"],
+                  "properties": {
+                    "page": { "$ref": "#/components/schemas/Page" },
+                    "source": { "type": "string" }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_id`, or `invalid_source` for a deck or sheet.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
           "403": { "$ref": "#/components/responses/ForbiddenOrMissingPage" },
           "500": { "$ref": "#/components/responses/Internal" }
         }
