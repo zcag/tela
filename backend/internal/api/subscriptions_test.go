@@ -177,6 +177,17 @@ func TestNotificationPrefs_GatingAndAPI(t *testing.T) {
 		t.Fatalf("bob page_updated with pref off = %d, want 0", n)
 	}
 
+	// Every event the settings matrix shows can be switched off, signups included.
+	rec = routedRecorder("PUT /api/users/me/notification-prefs", srv.UpdateNotificationPref,
+		userRequest(http.MethodPut, "/api/users/me/notification-prefs",
+			`{"event_type":"user_registered","channel":"email","enabled":false}`, bu))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update user_registered pref: code=%d body=%q", rec.Code, rec.Body.String())
+	}
+	if srv.emailEnabled(ctx, bob, notifUserRegistered) {
+		t.Fatal("user_registered email still enabled after opting out")
+	}
+
 	// Invalid pref is rejected.
 	rec = routedRecorder("PUT /api/users/me/notification-prefs", srv.UpdateNotificationPref,
 		userRequest(http.MethodPut, "/api/users/me/notification-prefs",
