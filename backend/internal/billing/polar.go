@@ -295,12 +295,12 @@ func (c *Client) post(ctx context.Context, path string, body, out any) error {
 
 // do issues an authenticated JSON request and decodes a 2xx body into out (out
 // may be nil to ignore the body). A nil request body sends no payload (GETs).
-// apiVersion pins the Polar API contract. Polar versions by date and moves
-// unpinned requests to the newest version on each cutover (2026-04 → 2026-10 on
-// 1 Oct 2026); pinning keeps checkout/portal/seat responses stable until the
-// bump is made deliberately. Deprecated versions stay usable ~3 months past the
-// cutover. Set the same version on the webhook endpoint in the Polar dashboard.
-const apiVersion = "2026-04"
+// apiVersion pins the Polar API contract. Polar keeps three versions: the coming
+// one, the current one and the one before; an older pin gets 404 on every call
+// from the next cutover (January, April, July, October). Raise it each quarter,
+// and set the same version on the webhook endpoint in the Polar dashboard.
+// 2027-01 drops price_per_seat from a product's price, which PriceCents reads.
+const apiVersion = "2026-10"
 
 func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
 	var reader io.Reader
