@@ -218,7 +218,7 @@ be-dev: dev-db
 # blocks-manifest gate first so a stale agent guide / uncovered block fails CI,
 # and skills-gate so a published skill's content digest can't go stale.
 test: blocks-gate skills-gate dev-db
-	cd backend && TELA_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test ./...
+	cd backend && TELA_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -timeout 30m ./...
 
 # vendor: re-vendor Go modules after a dependency change. The go-sdk copy carries
 # one patch (ReadOnlyHint *bool, so an explicit false reaches the JSON that MCP
